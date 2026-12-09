@@ -108,7 +108,7 @@ menu bar: ◆ 2
 
 The protocol is in `colony-shell/crates/colony-exec/src/ade.rs`, protocol 1. It is newline-delimited JSON over `~/.colony/events/ade.sock`. Requests are `{id, method, params}`. Replies are `{id, result}` or `{id, error}`.
 
-- **The client.** An `actor ADEClient` built on the Network framework (`NWConnection` to a Unix endpoint). It publishes snapshots to an `@Observable` store on the main actor.
+- **The client.** An `actor ADEClient` over a POSIX Unix socket. Each connection reads through its own `FileHandle.readabilityHandler`. Not `FileHandle.bytes`: it serves every handle from one shared blocking reader, so an idle subscribe stream would starve the request connection. The client publishes snapshots to an `@Observable` store on the main actor.
 - **Two connections.** A `subscribe` request takes over its connection, so the app keeps one connection for requests (`hello`, `agents`, `feed`, `open`, `answer`) and one for the event stream.
 - **Startup.** Subscribe first and note the returned `after` seq. Then request `agents` and `feed`. Starting in that order means no event falls into the gap between the snapshot and the stream.
 - **Live updates.** When an event arrives, re-request `agents` and `feed`. Both are local SQLite reads. The state shown is always the daemon's, so it cannot drift from the log. `ponytail:` this refetches everything on every event. Switch to applying events to the state in place only if refetch time shows up in the frame budget.
@@ -135,10 +135,19 @@ When a new ask arrives and the app is not frontmost, post a `UNUserNotificationC
 
 ## Code layout
 
-An Xcode project that uses synchronized folders, so adding a file does not edit the project file. Build from the command line with `xcodebuild`.
+An XcodeGen spec (`app/project.yml`). The generated `Colony.xcodeproj` is not committed. Adding a file only means putting it in a folder.
 
 ```
-app/Colony.xcodeproj
+cd app && xcodegen generate
+xcodebuild -project Colony.xcodeproj -scheme Colony -derivedDataPath build build
+xcodebuild test -project Colony.xcodeproj -scheme Colony -derivedDataPath build
+open build/Build/Products/Debug/Colony.app
+```
+
+Quit any running Colony before `xcodebuild test`. The tests are hosted in the app, and a running copy blocks the run.
+
+```
+app/project.yml
 app/Colony/ColonyApp.swift          app entry, window, menu bar item
 app/Colony/Daemon/ADEClient.swift   socket: requests, subscribe, reconnect
 app/Colony/Daemon/Store.swift       @Observable agents, feed, connection state

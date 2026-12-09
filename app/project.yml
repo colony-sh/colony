@@ -1,0 +1,30 @@
+name: Colony
+options:
+  bundleIdPrefix: sh.colony
+  deploymentTarget:
+    macOS: "15.0"
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+targets:
+  Colony:
+    type: application
+    platform: macOS
+    sources: [Colony]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: sh.colony.ade
+        PRODUCT_NAME: Colony
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_IDENTITY: "-"
+    scheme:
+      testTargets: [ColonyTests]
+  ColonyTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources: [ColonyTests]
+    dependencies:
+      - target: Colony
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
