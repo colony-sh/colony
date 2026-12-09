@@ -2,7 +2,7 @@
 
 An agent development environment and app platform, built on the [Colony shell](https://github.com/colony-sh/colony-shell).
 
-This repository is the home of the Colony ADE application. Work on the application has not started, so for now it holds the design docs. The engine, and all first-slice work, lives in `colony-sh/colony-shell`. The shell's command stays `colony`; its daemon is `colonyd`.
+This repository is the home of the Colony ADE application. The first slice is merged in `colony-shell`, and the app's design is in [`docs/app-design.md`](docs/app-design.md). The engine, and all first-slice work, lives in `colony-sh/colony-shell`. The shell's command stays `colony`; its daemon is `colonyd`.
 
 ## The idea
 
@@ -11,7 +11,7 @@ This repository is the home of the Colony ADE application. Work on the applicati
 - Named agents wake on heartbeats, work inside containers, and send reports with evidence to a viewport you can answer from your phone.
 - On top of that: a data layer, shapes, packages in a marketplace, and shared rooms.
 
-Rust, plus bash. Local-first: nothing leaves the machine without a grant.
+The engine is Rust plus bash, and the app is Swift. Local-first: nothing leaves the machine without a grant.
 
 ## First slice
 
@@ -19,6 +19,7 @@ One named agent, end to end: the lead miner. It runs once a day, drafts replies,
 
 ## Docs
 
+- [`docs/app-design.md`](docs/app-design.md): the ADE app, version 1
 - [`docs/decisions.md`](docs/decisions.md): decisions made so far
 - [`docs/schema.md`](docs/schema.md): the types, as a design sketch
 - [`docs/rules.md`](docs/rules.md): invariants and open questions

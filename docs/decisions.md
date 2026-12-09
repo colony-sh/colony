@@ -50,3 +50,10 @@ Recorded 2026-11-10 from the design session. Each line is a decision the owner m
 - `colony-sh/colony` is the ADE repo. It starts with the design documents and a README, and no code.
 - `colony-sh/colony-shell` stays the engine. The first slice is built there, start to finish. Nothing moves between the repos during the slice.
 - The shell's command stays `colony`. The daemon is `colonyd`.
+
+## 2026-12-08: the ADE app
+
+- The app is Swift: an AppKit window with SwiftUI panels, macOS only for now. Rust plus bash stays the language of the engine (`colony-shell`). This replaces "Rust, plus bash" above for the app only.
+- The terminal is the full libghostty (GhosttyKit), pinned to one Ghostty commit and wrapped in one Swift file.
+- The app talks to `colonyd` only through the ADE socket (F093).
+- The primary goal for the app is that it feels fluid. See `docs/app-design.md`.
