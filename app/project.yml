@@ -6,11 +6,18 @@ options:
 settings:
   base:
     SWIFT_VERSION: "6.0"
+packages:
+  GhosttyKit:
+    url: https://github.com/Lakr233/libghostty-spm
+    exactVersion: "2.2.2026120701"
 targets:
   Colony:
     type: application
     platform: macOS
     sources: [Colony]
+    dependencies:
+      - package: GhosttyKit
+        product: GhosttyTerminal
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: sh.colony.ade

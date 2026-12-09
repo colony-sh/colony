@@ -117,9 +117,10 @@ The protocol is in `colony-shell/crates/colony-exec/src/ade.rs`, protocol 1. It 
 
 ### Terminal
 
-- `TerminalView.swift` is the only file that imports GhosttyKit. It hosts one Ghostty surface, an `NSView` backed by Metal, the way Ghostty.app's own surface view does.
+- `TerminalPane.swift` is the only file that imports GhosttyKit (through `libghostty-spm`'s `GhosttyTerminal` product, pinned to an exact version). It hosts one Ghostty surface, an `NSView` backed by Metal, the way Ghostty.app's own surface view does.
 - The surface runs `colony` from `PATH`, or `$SHELL` when `colony` is missing.
 - libghostty owns the PTY, parsing, rendering, input, selection and scrollback. The app owns placement and focus only.
+- `TERM` is `xterm-256color`, not `xterm-ghostty`. Restricted system binaries such as `/usr/bin/top` ignore `TERMINFO`, and ssh hosts don't have Ghostty's entry, so programs would fail with "Error opening terminal".
 
 ### Threads
 
@@ -151,7 +152,7 @@ app/project.yml
 app/Colony/ColonyApp.swift          app entry, window, menu bar item
 app/Colony/Daemon/ADEClient.swift   socket: requests, subscribe, reconnect
 app/Colony/Daemon/Store.swift       @Observable agents, feed, connection state
-app/Colony/Terminal/TerminalView.swift  the GhosttyKit surface (only GhosttyKit import)
+app/Colony/Terminal/TerminalPane.swift  the GhosttyKit surface (only GhosttyKit import)
 app/Colony/Panels/AgentsView.swift
 app/Colony/Panels/FeedView.swift    asks, notes, reports (lazy list)
 app/Colony/Panels/OpenView.swift    evidence pane

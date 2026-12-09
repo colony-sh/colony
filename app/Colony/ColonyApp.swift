@@ -21,7 +21,7 @@ struct ContentView: View {
             HStack(spacing: 0) {
                 Placeholder(title: "AGENTS").frame(width: 220)
                 Divider()
-                Placeholder(title: "TERMINAL").frame(maxWidth: .infinity)
+                TerminalPane().frame(maxWidth: .infinity)
                 Divider()
                 Placeholder(title: "FEED").frame(width: 300)
             }
