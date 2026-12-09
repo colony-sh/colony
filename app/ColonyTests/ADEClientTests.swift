@@ -7,13 +7,21 @@ import Testing
 /// even while another connection sits idle, as a subscribe stream does.
 @Test func eachReplyReachesTheRequestWithItsID() async throws {
     let quietPath = socketPath()
-    try FakeDaemon.start(path: quietPath, silent: true)
+    try FakeDaemon.start(path: quietPath) { _ in Thread.sleep(forTimeInterval: 5) }
     let quiet = try ADEClient(path: quietPath)
     let pending = Task { try await quiet.request("subscribe", as: Hello.self) }
     defer { pending.cancel() }
 
     let path = socketPath()
-    try FakeDaemon.start(path: path)
+    try FakeDaemon.start(path: path) { peer in
+        for request in FakeDaemon.read(peer, lines: 2).reversed() {
+            let id = request["id"] as! Int
+            FakeDaemon.send(peer, request["method"] as? String == "hello"
+                ? ["id": id, "result": ["protocol": 1, "pid": 7]]
+                : ["id": id, "error": "nope"])
+        }
+        Thread.sleep(forTimeInterval: 2)
+    }
     let client = try ADEClient(path: path)
 
     async let hello = client.request("hello", as: Hello.self)
@@ -28,13 +36,32 @@ import Testing
     }
 }
 
+/// A subscription gets its first reply and every event after it, then ends when the daemon goes.
+@Test func subscribeStreamsEveryLineThenEndsClosed() async throws {
+    let path = socketPath()
+    try FakeDaemon.start(path: path) { peer in
+        let id = FakeDaemon.read(peer, lines: 1)[0]["id"] as! Int
+        FakeDaemon.send(peer, ["id": id, "result": ["subscribed": true, "after": 5]])
+        FakeDaemon.send(peer, ["id": id, "event": ["seq": 6]])
+        FakeDaemon.send(peer, ["id": id, "event": ["seq": 7]])
+    }
+    let client = try ADEClient(path: path)
+
+    var lines = 0
+    do {
+        for try await _ in try await client.subscribe() { lines += 1 }
+        Issue.record("the stream should end with closed")
+    } catch ADEClient.Failure.closed {}
+    #expect(lines == 3)
+}
+
 private func socketPath() -> String {
     NSTemporaryDirectory() + "ade-\(UUID().uuidString.prefix(8)).sock"
 }
 
-/// Silent: accepts and never answers. Otherwise waits for two request lines, then answers them last first: hello gets a result, anything else an error.
+/// A one-connection daemon: `serve` runs on its own thread, and the connection closes when it returns.
 private enum FakeDaemon {
-    static func start(path: String, silent: Bool = false) throws {
+    static func start(path: String, serve: @escaping @Sendable (FileHandle) -> Void) throws {
         unlink(path)
         var addr = try unixAddress(path)
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
@@ -45,25 +72,23 @@ private enum FakeDaemon {
         }
         guard bound == 0, listen(fd, 1) == 0 else { throw ADEClient.Failure.connect("fake daemon") }
         Thread.detachNewThread {
-            let peer = FileHandle(fileDescriptor: accept(fd, nil, nil), closeOnDealloc: true)
-            if silent { Thread.sleep(forTimeInterval: 5); return }
-            var buffer = Data()
-            while buffer.filter({ $0 == 10 }).count < 2 {
-                let chunk = peer.availableData
-                if chunk.isEmpty { return }
-                buffer.append(chunk)
-            }
-            let requests = buffer.split(separator: 10).map {
-                try! JSONSerialization.jsonObject(with: Data($0)) as! [String: Any]
-            }
-            for request in requests.reversed() {
-                let id = request["id"] as! Int
-                let reply: [String: Any] = request["method"] as? String == "hello"
-                    ? ["id": id, "result": ["protocol": 1, "pid": 7]]
-                    : ["id": id, "error": "nope"]
-                peer.write(try! JSONSerialization.data(withJSONObject: reply) + Data([10]))
-            }
-            Thread.sleep(forTimeInterval: 2)
+            serve(FileHandle(fileDescriptor: accept(fd, nil, nil), closeOnDealloc: true))
         }
+    }
+
+    static func read(_ peer: FileHandle, lines count: Int) -> [[String: Any]] {
+        var buffer = Data()
+        while buffer.filter({ $0 == 10 }).count < count {
+            let chunk = peer.availableData
+            if chunk.isEmpty { break }
+            buffer.append(chunk)
+        }
+        return buffer.split(separator: 10).map {
+            try! JSONSerialization.jsonObject(with: Data($0)) as! [String: Any]
+        }
+    }
+
+    static func send(_ peer: FileHandle, _ object: [String: Any]) {
+        peer.write(try! JSONSerialization.data(withJSONObject: object) + Data([10]))
     }
 }

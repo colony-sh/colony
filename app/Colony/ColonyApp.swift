@@ -16,14 +16,14 @@ struct ContentView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Header(link: store.link)
+            Header(link: store.link, waiting: store.waiting, hasData: !store.agents.isEmpty)
             Divider()
             HStack(spacing: 0) {
-                Placeholder(title: "AGENTS").frame(width: 220)
+                AgentsView(agents: store.agents).frame(width: 220)
                 Divider()
                 TerminalPane().frame(maxWidth: .infinity)
                 Divider()
-                Placeholder(title: "FEED").frame(width: 300)
+                FeedView(needsYou: store.needsYou, feed: store.feed).frame(width: 320)
             }
         }
         .overlay(alignment: .bottomTrailing) {
@@ -37,12 +37,17 @@ struct ContentView: View {
 
 struct Header: View {
     let link: Store.Link
+    let waiting: Int
+    let hasData: Bool
 
     var body: some View {
         HStack(spacing: 12) {
             Text("colony").bold()
             status
             Spacer()
+            if waiting > 0 {
+                Text(waiting == 1 ? "1 ask waiting" : "\(waiting) asks waiting").foregroundStyle(.orange)
+            }
             Text("⌘K").foregroundStyle(.secondary)
         }
         .font(.system(size: 12))
@@ -57,20 +62,8 @@ struct Header: View {
         case .connected(let hello):
             Label("colonyd  pid \(hello.pid)", systemImage: "circle.fill").foregroundStyle(.green)
         case .down(let why):
-            Label("colonyd not reachable: \(why)", systemImage: "circle").foregroundStyle(.orange)
+            Label(hasData ? "colonyd not reachable, showing the last state: \(why)" : "colonyd not reachable: \(why)", systemImage: "circle")
+                .foregroundStyle(.orange)
         }
-    }
-}
-
-struct Placeholder: View {
-    let title: String
-
-    var body: some View {
-        VStack(alignment: .leading) {
-            Text(title).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
-            Spacer()
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

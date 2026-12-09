@@ -24,7 +24,13 @@ actor ADEClient {
     private let handle: FileHandle
     private var nextID = 0
     private var waiting: [Int: CheckedContinuation<Data, Error>] = [:]
+    private var streams: [Int: AsyncThrowingStream<Data, Error>.Continuation] = [:]
     private var reader: Task<Void, Never>?
+    private let decoder: JSONDecoder = {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        return decoder
+    }()
 
     init(path: String = ADEClient.defaultPath) throws {
         handle = FileHandle(fileDescriptor: try unixConnect(path), closeOnDealloc: true)
@@ -33,11 +39,9 @@ actor ADEClient {
     func request<T: Decodable & Sendable>(
         _ method: String, params: [String: String] = [:], as: T.Type
     ) async throws -> T {
-        if reader == nil { reader = Task { await readLoop() } }
-        nextID += 1
-        let id = nextID
-        var line = try JSONSerialization.data(withJSONObject: ["id": id, "method": method, "params": params])
-        line.append(UInt8(ascii: "\n"))
+        startReading()
+        let id = newID()
+        let line = try encode(id: id, method: method, params: params)
         let reply = try await withCheckedThrowingContinuation { waiter in
             waiting[id] = waiter
             do {
@@ -47,21 +51,59 @@ actor ADEClient {
                 waiter.resume(throwing: error)
             }
         }
-        return try JSONDecoder().decode(Reply<T>.self, from: reply).result
+        return try decoder.decode(Reply<T>.self, from: reply).result
+    }
+
+    /// Every line the daemon sends for this subscription: first `{result: {subscribed, after}}`,
+    /// then one `{event}` per log event, from `after` on. Ends with `Failure.closed` when the
+    /// connection goes. The daemon hands the whole connection to the stream, so use a client of its own.
+    func subscribe(after seq: Int64? = nil) throws -> AsyncThrowingStream<Data, Error> {
+        startReading()
+        let id = newID()
+        let (stream, out) = AsyncThrowingStream.makeStream(of: Data.self)
+        streams[id] = out
+        var params: [String: Any] = [:]
+        if let seq { params["after"] = seq }
+        do {
+            try handle.write(contentsOf: try encode(id: id, method: "subscribe", params: params))
+        } catch {
+            streams[id] = nil
+            throw error
+        }
+        return stream
+    }
+
+    /// Ends the connection. Pending requests and streams fail with `Failure.closed`.
+    func close() {
+        shutdown(handle.fileDescriptor, SHUT_RDWR)
+    }
+
+    private func newID() -> Int {
+        nextID += 1
+        return nextID
+    }
+
+    private func encode(id: Int, method: String, params: [String: Any]) throws -> Data {
+        var line = try JSONSerialization.data(withJSONObject: ["id": id, "method": method, "params": params])
+        line.append(UInt8(ascii: "\n"))
+        return line
+    }
+
+    private func startReading() {
+        if reader == nil { reader = Task { await readLoop() } }
     }
 
     /// Reads through this handle's own readability handler. Not `FileHandle.bytes`: that serves
     /// every handle from one shared blocking reader, so an idle connection starves the others.
     private func readLoop() async {
-        let chunks = AsyncStream<Data> { out in
-            handle.readabilityHandler = { handle in
-                let chunk = handle.availableData
-                if chunk.isEmpty {
-                    handle.readabilityHandler = nil
-                    out.finish()
-                } else {
-                    out.yield(chunk)
-                }
+        let (chunks, out) = AsyncStream.makeStream(of: Data.self)
+        handle.readabilityHandler = { handle in
+            let chunk = handle.availableData
+            if chunk.isEmpty {
+                handle.readabilityHandler = nil
+                out.finish()
+            } else {
+                out.yield(chunk)
             }
         }
         var buffer = Data()
@@ -74,17 +116,25 @@ actor ADEClient {
         }
         for waiter in waiting.values { waiter.resume(throwing: Failure.closed) }
         waiting = [:]
+        for stream in streams.values { stream.finish(throwing: Failure.closed) }
+        streams = [:]
     }
 
     private func route(_ line: Data) {
-        guard let envelope = try? JSONDecoder().decode(Envelope.self, from: line),
-              let id = envelope.id,
-              let waiter = waiting.removeValue(forKey: id)
-        else { return }
-        if let error = envelope.error {
-            waiter.resume(throwing: Failure.daemon(error))
-        } else {
-            waiter.resume(returning: line)
+        guard let envelope = try? decoder.decode(Envelope.self, from: line), let id = envelope.id else { return }
+        if let stream = streams[id] {
+            if let error = envelope.error {
+                stream.finish(throwing: Failure.daemon(error))
+                streams[id] = nil
+            } else {
+                stream.yield(line)
+            }
+        } else if let waiter = waiting.removeValue(forKey: id) {
+            if let error = envelope.error {
+                waiter.resume(throwing: Failure.daemon(error))
+            } else {
+                waiter.resume(returning: line)
+            }
         }
     }
 }
