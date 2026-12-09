@@ -29,7 +29,7 @@ struct Palette: View {
             Item(id: "ask " + item.id, title: item.ask.question, detail: "answer · \(item.report.agent)") { answer(item.id) }
         }
         all += store.agents.map { agent in
-            Item(id: agent.address, title: agent.name, detail: "agent · \(agent.state)") { store.open(agent.address) }
+            Item(id: agent.address, title: agent.name, detail: "agent · \(agent.state)") { store.select(agent: agent.name) }
         }
         all += (store.needsYou + store.feed).flatMap { report in
             report.evidence.map { address in

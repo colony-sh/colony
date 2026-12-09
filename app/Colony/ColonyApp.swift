@@ -41,7 +41,7 @@ struct ContentView: View {
             Header(link: store.link, waiting: store.waiting, hasData: !store.agents.isEmpty)
             Divider()
             HStack(spacing: 0) {
-                AgentsView(agents: store.agents).frame(width: 220)
+                AgentsView(store: store).frame(width: 220)
                 Divider()
                 // The split appears at once, so the terminal reflows a single time.
                 VStack(spacing: 0) {
@@ -58,11 +58,17 @@ struct ContentView: View {
                 }
                 .frame(maxWidth: .infinity)
                 Divider()
-                FeedView(store: store, focused: $asksFocused) {
-                    asksFocused = false
-                    terminalFocusRequest += 1
+                Group {
+                    if let agent = store.agents.first(where: { $0.name == store.selectedAgent }) {
+                        WorkstreamView(agent: agent, store: store)
+                    } else {
+                        FeedView(store: store, focused: $asksFocused) {
+                            asksFocused = false
+                            terminalFocusRequest += 1
+                        }
+                    }
                 }
-                .frame(width: 320)
+                .frame(width: 340)
             }
         }
         .overlay(alignment: .bottomTrailing) {
@@ -75,13 +81,17 @@ struct ContentView: View {
                 Palette(store: store) {
                     showPalette = false
                 } answer: { ask in
+                    store.select(agent: nil)
                     store.selectedAsk = ask
                     asksFocused = true
                 }
                 .padding(.top, 72)
             }
         }
-        .onChange(of: store.focusAsksRequest) { asksFocused = true }
+        .onChange(of: store.focusAsksRequest) {
+            store.select(agent: nil)
+            asksFocused = true
+        }
         .onChange(of: store.paletteRequest) { showPalette = true }
         .onChange(of: store.opened) { _, opened in if opened != nil { openFocused = true } }
     }

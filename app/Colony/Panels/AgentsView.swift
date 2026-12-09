@@ -1,13 +1,21 @@
 import SwiftUI
 
+/// Click an agent to see its workstream in the right column; click it again for the feed.
 struct AgentsView: View {
-    let agents: [Agent]
+    let store: Store
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
                 Section {
-                    ForEach(agents) { AgentRow(agent: $0) }
+                    ForEach(store.agents) { agent in
+                        let selected = store.selectedAgent == agent.name
+                        AgentRow(agent: agent)
+                            .background(selected ? Color.accentColor.opacity(0.25) : .clear, in: .rect(cornerRadius: 6))
+                            .padding(.horizontal, 6)
+                            .contentShape(.rect)
+                            .onTapGesture { store.select(agent: selected ? nil : agent.name) }
+                    }
                 } header: {
                     PanelTitle(text: "AGENTS")
                 }
@@ -43,7 +51,7 @@ private struct AgentRow: View {
                     .background(.orange.opacity(0.25), in: .capsule)
             }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 6)
         .padding(.vertical, 6)
         .opacity(agent.isRetired ? 0.45 : 1)
     }

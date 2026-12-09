@@ -88,17 +88,19 @@ struct FeedView: View {
     }
 }
 
-private struct ReportCard: View {
+struct ReportCard: View {
     let report: Report
     let urgent: Bool
     let selected: String?
     let store: Store
+    /// Shown after the run number, such as how long the run took.
+    var detail: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Circle().fill(stateColor(report.status)).frame(width: 7, height: 7)
-                Text("\(report.agent) · run \(report.run)")
+                Text(["\(report.agent) · run \(report.run)", detail].compactMap { $0 }.joined(separator: " · "))
                 Spacer(minLength: 0)
                 Text(shortTime(report.date)).foregroundStyle(.tertiary)
             }

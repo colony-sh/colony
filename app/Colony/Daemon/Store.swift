@@ -35,6 +35,12 @@ final class Store {
     var paletteRequest = 0
     /// What an address resolved to, shown under the terminal.
     var opened: Opened?
+    /// The agent whose workstream the right column shows, by name; nil shows the feed.
+    var selectedAgent: String?
+    /// The selected agent's events, oldest first.
+    var agentEvents: [AgentEvent] = []
+    /// Why the last control (pause, run now, a message...) was refused.
+    var controlError: String?
 
     /// New asks after the first snapshot. The app uses it for notifications.
     @ObservationIgnored var onNewAsks: (([OpenAsk]) -> Void)?
@@ -76,6 +82,43 @@ final class Store {
                 failed[ask] = String(describing: error)
             }
         }
+    }
+
+    /// Sends pause, resume, retire, run or message for an agent. The daemon's event brings
+    /// the change back, so nothing is shown before it lands. True when the daemon took it.
+    @discardableResult
+    func control(_ method: String, agent: String, message: String? = nil) async -> Bool {
+        guard let client else {
+            controlError = "colonyd is not connected"
+            return false
+        }
+        controlError = nil
+        var params = ["agent": agent]
+        params["message"] = message
+        do {
+            _ = try await client.request(method, params: params, as: Answered.self)
+            return true
+        } catch {
+            controlError = String(describing: error)
+            return false
+        }
+    }
+
+    func select(agent name: String?) {
+        guard name != selectedAgent else { return }
+        controlError = nil
+        selectedAgent = name
+        agentEvents = []
+        Task { await loadAgentEvents() }
+    }
+
+    private func loadAgentEvents() async {
+        guard let name = selectedAgent, let client,
+              let agent = agents.first(where: { $0.name == name }) else { return }
+        let events = try? await client.request(
+            "open", params: ["address": agent.address], as: OpenJSON<[AgentEvent]>.self
+        ).json
+        if let events, selectedAgent == name { agentEvents = events }
     }
 
     /// Resolves an address through the daemon. Parsing runs off the main thread, so a large
@@ -132,6 +175,7 @@ final class Store {
             async let agents = requests.request("agents", as: [Agent].self)
             async let feed = requests.request("feed", as: Feed.self)
             show(agents: try await agents, feed: try await feed)
+            await loadAgentEvents()
         }
         throw ADEClient.Failure.closed
     }

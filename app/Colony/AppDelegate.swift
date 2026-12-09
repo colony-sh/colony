@@ -22,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             try? await Task.sleep(for: .seconds(1))
             if let address = env["COLONY_ADE_OPEN"] { store.open(address) }
             if env["COLONY_ADE_PALETTE"] != nil { store.paletteRequest += 1 }
+            if let agent = env["COLONY_ADE_AGENT"] { store.select(agent: agent) }
         }
         #endif
     }
