@@ -5,6 +5,8 @@ import SwiftUI
 /// The centre pane: one Ghostty surface running `colony`.
 /// The only file that imports GhosttyTerminal, so a libghostty upgrade touches only this file.
 struct TerminalPane: View {
+    /// Bumped to give the terminal keyboard focus back.
+    let focusRequest: Int
     @StateObject private var terminal = TerminalViewState()
 
     var body: some View {
@@ -18,6 +20,7 @@ struct TerminalPane: View {
                 )
                 terminal.requestFocus()
             }
+            .onChange(of: focusRequest) { terminal.requestFocus() }
     }
 
     /// xterm-256color, not Ghostty's own xterm-ghostty: restricted system binaries such as

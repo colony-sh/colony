@@ -98,6 +98,7 @@ menu bar: ◆ 2
 - The terminal is the centre and takes focus at launch.
 - The feed puts what needs you first: open asks, then proposed notes, then reports, newest first. This is the viewport's order.
 - Evidence opens in a split under the terminal and closes with Esc.
+- ⇧⌘A moves keyboard focus to the asks. ↑↓ or j/k pick an ask, 1–9 answer it, and Esc goes back to the terminal. After an answer, the next ask is selected.
 - ⌘K opens one command bar: jump to an agent, open an address, answer the focused ask.
 - Each side panel collapses with one key. Collapsing animates the width, and the terminal reflows once, at the end.
 - The menu bar item shows the number of waiting asks. Clicking it shows those asks, and you can answer them from there.

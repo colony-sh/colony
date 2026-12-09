@@ -59,8 +59,8 @@ private func socketPath() -> String {
     NSTemporaryDirectory() + "ade-\(UUID().uuidString.prefix(8)).sock"
 }
 
-/// A one-connection daemon: `serve` runs on its own thread, and the connection closes when it returns.
-private enum FakeDaemon {
+/// A daemon that runs `serve` on its own thread for each connection, which closes when it returns.
+enum FakeDaemon {
     static func start(path: String, serve: @escaping @Sendable (FileHandle) -> Void) throws {
         unlink(path)
         var addr = try unixAddress(path)
@@ -70,9 +70,30 @@ private enum FakeDaemon {
                 bind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
             }
         }
-        guard bound == 0, listen(fd, 1) == 0 else { throw ADEClient.Failure.connect("fake daemon") }
+        guard bound == 0, listen(fd, 8) == 0 else { throw ADEClient.Failure.connect("fake daemon") }
         Thread.detachNewThread {
-            serve(FileHandle(fileDescriptor: accept(fd, nil, nil), closeOnDealloc: true))
+            while true {
+                let peer = accept(fd, nil, nil)
+                if peer < 0 { return }
+                Thread.detachNewThread { serve(FileHandle(fileDescriptor: peer, closeOnDealloc: true)) }
+            }
+        }
+    }
+
+    /// Answers each request line with `reply(id, method)`, a JSON line, until the peer goes.
+    static func serveLines(_ peer: FileHandle, reply: (Int, String) -> String?) {
+        var buffer = Data()
+        while true {
+            let chunk = peer.availableData
+            if chunk.isEmpty { return }
+            buffer.append(chunk)
+            while let newline = buffer.firstIndex(of: 10) {
+                let request = try! JSONSerialization.jsonObject(with: Data(buffer[..<newline])) as! [String: Any]
+                buffer = Data(buffer[(newline + 1)...])
+                if let line = reply(request["id"] as! Int, request["method"] as! String) {
+                    peer.write(Data((line + "\n").utf8))
+                }
+            }
         }
     }
 

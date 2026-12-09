@@ -1,0 +1,64 @@
+import SwiftUI
+
+/// One ask or proposed note. Click an option, or press its number when the ask is selected.
+struct AskLine: View {
+    let ask: Ask
+    let selected: Bool
+    let store: Store
+    @State private var text = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(ask.note ? "Note: \(ask.question)" : ask.question)
+                .font(.system(size: 12))
+                .lineLimit(4)
+            if let answer = ask.answer {
+                Text("✓ \(answer)\(ask.by.map { " · \($0)" } ?? "")")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            } else if let sent = store.pending[ask.address] {
+                Text("✓ \(sent) · sending")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            } else {
+                if ask.options.isEmpty {
+                    TextField("Answer", text: $text)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit { if !text.isEmpty { store.answer(ask.address, with: text) } }
+                } else {
+                    // In a row when they fit, else one per line.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 4) { options }
+                        VStack(alignment: .leading, spacing: 4) { options }
+                    }
+                }
+                if let error = store.failed[ask.address] {
+                    Text(error).font(.system(size: 11)).foregroundStyle(.red)
+                }
+            }
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.white.opacity(0.04), in: .rect(cornerRadius: 6))
+        .overlay {
+            if selected { RoundedRectangle(cornerRadius: 6).stroke(.orange, lineWidth: 1.5) }
+        }
+    }
+
+    private var options: some View {
+        ForEach(Array(ask.options.enumerated()), id: \.offset) { index, option in
+            Button {
+                store.answer(ask.address, with: option)
+            } label: {
+                Text(selected && index < 9 ? "\(index + 1)  \(option)" : option)
+                    .font(.system(size: 11, weight: .medium))
+                    .fixedSize()
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background(.orange.opacity(0.2), in: .capsule)
+                    .contentShape(.capsule)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+}

@@ -1,34 +1,85 @@
 import SwiftUI
 
 /// What needs you first, then everything else, newest first: the viewport's order.
+/// With focus (⇧⌘A): ↑↓ or j/k pick an ask, 1–9 answer it, Esc goes back to the terminal.
 struct FeedView: View {
-    let needsYou: [Report]
-    let feed: [Report]
+    let store: Store
+    var focused: FocusState<Bool>.Binding
+    let exit: () -> Void
+    @State private var selected: String?
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 8, pinnedViews: [.sectionHeaders]) {
-                if !needsYou.isEmpty {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 8, pinnedViews: [.sectionHeaders]) {
+                    if !store.needsYou.isEmpty {
+                        Section {
+                            ForEach(store.needsYou) { card($0, urgent: true) }
+                        } header: {
+                            PanelTitle(text: "NEEDS YOU")
+                        }
+                    }
                     Section {
-                        ForEach(needsYou) { ReportCard(report: $0, urgent: true) }
+                        ForEach(store.feed) { card($0, urgent: false) }
                     } header: {
-                        PanelTitle(text: "NEEDS YOU")
+                        PanelTitle(text: "FEED")
                     }
                 }
-                Section {
-                    ForEach(feed) { ReportCard(report: $0, urgent: false) }
-                } header: {
-                    PanelTitle(text: "FEED")
-                }
+                .padding(.bottom, 12)
             }
-            .padding(.bottom, 12)
+            .onChange(of: selected) { _, ask in
+                if let ask { withAnimation(.snappy(duration: 0.15)) { proxy.scrollTo(ask, anchor: .center) } }
+            }
         }
+        .focusable()
+        .focused(focused)
+        .focusEffectDisabled()
+        .onChange(of: focused.wrappedValue) { _, isFocused in
+            selected = isFocused ? store.openAsks.first?.id : nil
+        }
+        .onKeyPress { press in handle(press) }
+    }
+
+    private func card(_ report: Report, urgent: Bool) -> some View {
+        ReportCard(report: report, urgent: urgent, selected: selected, store: store)
+    }
+
+    private func handle(_ press: KeyPress) -> KeyPress.Result {
+        switch (press.key, press.characters) {
+        case (.escape, _): exit()
+        case (.downArrow, _), (_, "j"): move(1)
+        case (.upArrow, _), (_, "k"): move(-1)
+        default:
+            guard let digit = Int(press.characters), (1...9).contains(digit) else { return .ignored }
+            answer(option: digit - 1)
+        }
+        return .handled
+    }
+
+    private func move(_ step: Int) {
+        let open = store.openAsks.map(\.id)
+        guard !open.isEmpty else { return }
+        let index = selected.flatMap { open.firstIndex(of: $0) } ?? -step
+        selected = open[min(max(index + step, 0), open.count - 1)]
+    }
+
+    private func answer(option: Int) {
+        let open = store.openAsks
+        guard let index = open.firstIndex(where: { $0.id == selected }) else { return }
+        let ask = open[index].ask
+        guard ask.options.indices.contains(option) else { return }
+        store.answer(ask.address, with: ask.options[option])
+        // The next ask, so a run of asks is answered without leaving the keys.
+        let rest = open.filter { $0.id != ask.address }
+        selected = rest.isEmpty ? nil : rest[min(index, rest.count - 1)].id
     }
 }
 
 private struct ReportCard: View {
     let report: Report
     let urgent: Bool
+    let selected: String?
+    let store: Store
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -45,7 +96,9 @@ private struct ReportCard: View {
                 .font(.system(size: 13))
                 .lineLimit(3)
 
-            ForEach(report.asks) { AskLine(ask: $0) }
+            ForEach(report.asks) { ask in
+                AskLine(ask: ask, selected: ask.address == selected, store: store).id(ask.address)
+            }
 
             if !report.evidence.isEmpty {
                 Text(report.evidence.count == 1 ? "1 piece of evidence" : "\(report.evidence.count) pieces of evidence")
@@ -56,42 +109,5 @@ private struct ReportCard: View {
         .padding(10)
         .background(.white.opacity(urgent ? 0.08 : 0.04), in: .rect(cornerRadius: 8))
         .padding(.horizontal, 10)
-    }
-}
-
-private struct AskLine: View {
-    let ask: Ask
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(ask.note ? "Note: \(ask.question)" : ask.question)
-                .font(.system(size: 12))
-                .lineLimit(4)
-            if let answer = ask.answer {
-                Text("✓ \(answer)\(ask.by.map { " · \($0)" } ?? "")")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-            } else {
-                // In a row when they fit, else one per line.
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 4) { options }
-                    VStack(alignment: .leading, spacing: 4) { options }
-                }
-            }
-        }
-        .padding(8)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.white.opacity(0.04), in: .rect(cornerRadius: 6))
-    }
-
-    private var options: some View {
-        ForEach(ask.options, id: \.self) { option in
-            Text(option)
-                .font(.system(size: 11, weight: .medium))
-                .fixedSize()
-                .padding(.horizontal, 7)
-                .padding(.vertical, 2)
-                .background(.orange.opacity(0.2), in: .capsule)
-        }
     }
 }

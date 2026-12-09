@@ -1,6 +1,13 @@
 import Observation
 import SwiftUI
 
+/// An ask still waiting for you, with the report it came in.
+struct OpenAsk: Identifiable {
+    let report: Report
+    let ask: Ask
+    var id: String { ask.address }
+}
+
 /// What the window shows, read from colonyd through the ADE socket.
 @MainActor @Observable
 final class Store {
@@ -16,10 +23,53 @@ final class Store {
     var needsYou: [Report] = []
     /// Every other report, newest first.
     var feed: [Report] = []
-    private var client: ADEClient?
+    /// Answers sent and not yet confirmed by an AskAnswered event, by ask address.
+    var pending: [String: String] = [:]
+    /// Why an answer failed, by ask address.
+    var failed: [String: String] = [:]
+    /// Bumped to move keyboard focus to the asks.
+    var focusAsksRequest = 0
 
-    var waiting: Int {
-        needsYou.reduce(0) { count, report in count + report.asks.filter { $0.answer == nil }.count }
+    /// New asks after the first snapshot. The app uses it for notifications.
+    @ObservationIgnored var onNewAsks: (([OpenAsk]) -> Void)?
+    /// Asks that stopped waiting, answered here or anywhere else.
+    @ObservationIgnored var onClosedAsks: (([String]) -> Void)?
+
+    private let path: String
+    private var client: ADEClient?
+    private var seenAsks: Set<String>?
+
+    init(path: String = ADEClient.defaultPath) {
+        self.path = path
+    }
+
+    /// Unanswered and not already sent, in feed order.
+    var openAsks: [OpenAsk] {
+        needsYou.flatMap { report in
+            report.asks
+                .filter { $0.answer == nil && pending[$0.address] == nil }
+                .map { OpenAsk(report: report, ask: $0) }
+        }
+    }
+
+    var waiting: Int { openAsks.count }
+
+    /// Shows the answer at once. The next snapshot confirms it; an error puts the ask back.
+    func answer(_ ask: String, with answer: String) {
+        guard let client else {
+            failed[ask] = "colonyd is not connected"
+            return
+        }
+        failed[ask] = nil
+        withAnimation(.snappy(duration: 0.15)) { pending[ask] = answer }
+        Task {
+            do {
+                _ = try await client.request("answer", params: ["ask": ask, "answer": answer], as: Answered.self)
+            } catch {
+                withAnimation(.snappy(duration: 0.15)) { pending[ask] = nil }
+                failed[ask] = String(describing: error)
+            }
+        }
     }
 
     /// Follows the daemon; on any failure, keeps the last state on screen and retries every 2 s.
@@ -40,8 +90,8 @@ final class Store {
     /// collapses into one refetch.
     /// ponytail: refetches everything per change. Apply events in place if this shows in the frame budget.
     private func follow() async throws {
-        let requests = try ADEClient()
-        let stream = try ADEClient()
+        let requests = try ADEClient(path: path)
+        let stream = try ADEClient(path: path)
         defer { Task { await requests.close(); await stream.close() } }
         let events = try await stream.subscribe()
         client = requests
@@ -65,10 +115,26 @@ final class Store {
     private func show(agents: [Agent], feed: Feed) {
         let first = self.agents.isEmpty && self.feed.isEmpty && needsYou.isEmpty
         let urgent = Set(feed.needsYou.map(\.id))
+        let before = Set(openAsks.map(\.id))
+        let answered = Set((feed.needsYou + feed.feed).flatMap(\.asks).filter { $0.answer != nil }.map(\.address))
         withAnimation(first ? nil : .snappy(duration: 0.15)) {
             self.agents = agents.sorted { ($0.isRetired ? 1 : 0, $0.name) < ($1.isRetired ? 1 : 0, $1.name) }
             needsYou = feed.needsYou
             self.feed = feed.feed.filter { !urgent.contains($0.id) }
+            pending = pending.filter { !answered.contains($0.key) }
         }
+        let open = openAsks
+        let now = Set(open.map(\.id))
+        if let seen = seenAsks {
+            let new = open.filter { !seen.contains($0.id) }
+            if !new.isEmpty { onNewAsks?(new) }
+        }
+        seenAsks = (seenAsks ?? []).union(now)
+        let closed = before.subtracting(now)
+        if !closed.isEmpty { onClosedAsks?(Array(closed)) }
     }
+}
+
+private struct Answered: Decodable, Sendable {
+    let seq: Int64
 }

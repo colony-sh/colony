@@ -2,17 +2,33 @@ import SwiftUI
 
 @main
 struct ColonyApp: App {
+    @NSApplicationDelegateAdaptor private var delegate: AppDelegate
+
     var body: some Scene {
         Window("Colony", id: "main") {
-            ContentView()
+            ContentView(store: delegate.store)
                 .frame(minWidth: 900, minHeight: 560)
                 .preferredColorScheme(.dark)
         }
+        .commands {
+            CommandMenu("Asks") {
+                Button("Answer Asks") { delegate.store.focusAsksRequest += 1 }
+                    .keyboardShortcut("a", modifiers: [.command, .shift])
+            }
+        }
+        MenuBarExtra {
+            AsksMenu(store: delegate.store)
+        } label: {
+            MenuBarLabel(waiting: delegate.store.waiting)
+        }
+        .menuBarExtraStyle(.window)
     }
 }
 
 struct ContentView: View {
-    @State private var store = Store()
+    let store: Store
+    @State private var terminalFocusRequest = 0
+    @FocusState private var asksFocused: Bool
 
     var body: some View {
         VStack(spacing: 0) {
@@ -21,9 +37,13 @@ struct ContentView: View {
             HStack(spacing: 0) {
                 AgentsView(agents: store.agents).frame(width: 220)
                 Divider()
-                TerminalPane().frame(maxWidth: .infinity)
+                TerminalPane(focusRequest: terminalFocusRequest).frame(maxWidth: .infinity)
                 Divider()
-                FeedView(needsYou: store.needsYou, feed: store.feed).frame(width: 320)
+                FeedView(store: store, focused: $asksFocused) {
+                    asksFocused = false
+                    terminalFocusRequest += 1
+                }
+                .frame(width: 320)
             }
         }
         .overlay(alignment: .bottomTrailing) {
@@ -31,7 +51,7 @@ struct ContentView: View {
             FrameMeter().padding(8)
             #endif
         }
-        .task { await store.connect() }
+        .onChange(of: store.focusAsksRequest) { asksFocused = true }
     }
 }
 
