@@ -15,6 +15,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         store.onNewAsks = { [weak self] asks in self?.notify(asks) }
         store.onClosedAsks = { asks in center.removeDeliveredNotifications(withIdentifiers: asks) }
         Task { await store.connect() }
+        #if DEBUG
+        // Lets a check show the evidence pane or the command bar without pressing keys.
+        let env = ProcessInfo.processInfo.environment
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            if let address = env["COLONY_ADE_OPEN"] { store.open(address) }
+            if env["COLONY_ADE_PALETTE"] != nil { store.paletteRequest += 1 }
+        }
+        #endif
     }
 
     private func notify(_ asks: [OpenAsk]) {

@@ -11,6 +11,10 @@ struct ColonyApp: App {
                 .preferredColorScheme(.dark)
         }
         .commands {
+            CommandMenu("Go") {
+                Button("Go to…") { delegate.store.paletteRequest += 1 }
+                    .keyboardShortcut("k")
+            }
             CommandMenu("Asks") {
                 Button("Answer Asks") { delegate.store.focusAsksRequest += 1 }
                     .keyboardShortcut("a", modifiers: [.command, .shift])
@@ -29,6 +33,8 @@ struct ContentView: View {
     let store: Store
     @State private var terminalFocusRequest = 0
     @FocusState private var asksFocused: Bool
+    @FocusState private var openFocused: Bool
+    @State private var showPalette = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -37,7 +43,20 @@ struct ContentView: View {
             HStack(spacing: 0) {
                 AgentsView(agents: store.agents).frame(width: 220)
                 Divider()
-                TerminalPane(focusRequest: terminalFocusRequest).frame(maxWidth: .infinity)
+                // The split appears at once, so the terminal reflows a single time.
+                VStack(spacing: 0) {
+                    TerminalPane(focusRequest: terminalFocusRequest)
+                    if let opened = store.opened {
+                        Divider()
+                        OpenView(opened: opened, close: closeOpened)
+                            .frame(height: 280)
+                            .focusable()
+                            .focused($openFocused)
+                            .focusEffectDisabled()
+                            .onKeyPress(.escape) { closeOpened(); return .handled }
+                    }
+                }
+                .frame(maxWidth: .infinity)
                 Divider()
                 FeedView(store: store, focused: $asksFocused) {
                     asksFocused = false
@@ -51,7 +70,25 @@ struct ContentView: View {
             FrameMeter().padding(8)
             #endif
         }
+        .overlay(alignment: .top) {
+            if showPalette {
+                Palette(store: store) {
+                    showPalette = false
+                } answer: { ask in
+                    store.selectedAsk = ask
+                    asksFocused = true
+                }
+                .padding(.top, 72)
+            }
+        }
         .onChange(of: store.focusAsksRequest) { asksFocused = true }
+        .onChange(of: store.paletteRequest) { showPalette = true }
+        .onChange(of: store.opened) { _, opened in if opened != nil { openFocused = true } }
+    }
+
+    private func closeOpened() {
+        store.opened = nil
+        terminalFocusRequest += 1
     }
 }
 

@@ -7,7 +7,10 @@ import SwiftUI
 struct TerminalPane: View {
     /// Bumped to give the terminal keyboard focus back.
     let focusRequest: Int
-    @StateObject private var terminal = TerminalViewState()
+    /// Ghostty binds ⌘K to clear the screen; unbinding it lets the app's ⌘K command bar have it.
+    @StateObject private var terminal = TerminalViewState(controller: TerminalController { config in
+        config.withCustom("keybind", "super+k=unbind")
+    })
 
     var body: some View {
         TerminalSurfaceView(context: terminal)

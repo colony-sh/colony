@@ -29,6 +29,12 @@ final class Store {
     var failed: [String: String] = [:]
     /// Bumped to move keyboard focus to the asks.
     var focusAsksRequest = 0
+    /// The ask the keyboard answers.
+    var selectedAsk: String?
+    /// Bumped to show the ⌘K command bar.
+    var paletteRequest = 0
+    /// What an address resolved to, shown under the terminal.
+    var opened: Opened?
 
     /// New asks after the first snapshot. The app uses it for notifications.
     @ObservationIgnored var onNewAsks: (([OpenAsk]) -> Void)?
@@ -68,6 +74,24 @@ final class Store {
             } catch {
                 withAnimation(.snappy(duration: 0.15)) { pending[ask] = nil }
                 failed[ask] = String(describing: error)
+            }
+        }
+    }
+
+    /// Resolves an address through the daemon. Parsing runs off the main thread, so a large
+    /// output never costs a frame.
+    func open(_ address: String) {
+        guard let client else {
+            opened = Opened(address: address, lines: [], error: "colonyd is not connected")
+            return
+        }
+        Task {
+            do {
+                let reply = try await client.raw("open", params: ["address": address])
+                let lines = try await Task.detached { try Opened.lines(from: reply) }.value
+                opened = Opened(address: address, lines: lines, error: nil)
+            } catch {
+                opened = Opened(address: address, lines: [], error: String(describing: error))
             }
         }
     }
@@ -132,6 +156,34 @@ final class Store {
         seenAsks = (seenAsks ?? []).union(now)
         let closed = before.subtracting(now)
         if !closed.isEmpty { onClosedAsks?(Array(closed)) }
+    }
+}
+
+struct Opened: Equatable {
+    static let maxLines = 20_000
+
+    let address: String
+    let lines: [String]
+    let error: String?
+
+    var isDiff: Bool { address.contains("/diff") || lines.first?.hasPrefix("diff --git") == true }
+
+    /// A text result as is; a JSON result pretty-printed. Cut at `maxLines`.
+    nonisolated static func lines(from reply: Data) throws -> [String] {
+        let object = try JSONSerialization.jsonObject(with: reply) as? [String: Any]
+        if let error = object?["error"] as? String { throw ADEClient.Failure.daemon(error) }
+        let result = object?["result"] as? [String: Any]
+        var text = result?["text"] as? String ?? ""
+        if let json = result?["json"] {
+            let data = try JSONSerialization.data(
+                withJSONObject: json, options: [.prettyPrinted, .sortedKeys, .fragmentsAllowed, .withoutEscapingSlashes])
+            text = String(decoding: data, as: UTF8.self)
+        }
+        var lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        if lines.count > maxLines {
+            lines = Array(lines.prefix(maxLines)) + ["… cut at \(maxLines) lines"]
+        }
+        return lines
     }
 }
 

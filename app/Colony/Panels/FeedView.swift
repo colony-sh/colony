@@ -1,12 +1,13 @@
 import SwiftUI
 
 /// What needs you first, then everything else, newest first: the viewport's order.
-/// With focus (⇧⌘A): ↑↓ or j/k pick an ask, 1–9 answer it, Esc goes back to the terminal.
+/// With focus (⇧⌘A): ↑↓ or j/k pick an ask, 1–9 answer it, o opens its evidence, Esc goes back to the terminal.
 struct FeedView: View {
     let store: Store
     var focused: FocusState<Bool>.Binding
     let exit: () -> Void
-    @State private var selected: String?
+
+    private var selected: String? { store.selectedAsk }
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -27,7 +28,7 @@ struct FeedView: View {
                 }
                 .padding(.bottom, 12)
             }
-            .onChange(of: selected) { _, ask in
+            .onChange(of: store.selectedAsk) { _, ask in
                 if let ask { withAnimation(.snappy(duration: 0.15)) { proxy.scrollTo(ask, anchor: .center) } }
             }
         }
@@ -35,7 +36,12 @@ struct FeedView: View {
         .focused(focused)
         .focusEffectDisabled()
         .onChange(of: focused.wrappedValue) { _, isFocused in
-            selected = isFocused ? store.openAsks.first?.id : nil
+            let open = store.openAsks.map(\.id)
+            if !isFocused {
+                store.selectedAsk = nil
+            } else if store.selectedAsk.map({ !open.contains($0) }) ?? true {
+                store.selectedAsk = open.first
+            }
         }
         .onKeyPress { press in handle(press) }
     }
@@ -49,6 +55,7 @@ struct FeedView: View {
         case (.escape, _): exit()
         case (.downArrow, _), (_, "j"): move(1)
         case (.upArrow, _), (_, "k"): move(-1)
+        case (_, "o"): openEvidence()
         default:
             guard let digit = Int(press.characters), (1...9).contains(digit) else { return .ignored }
             answer(option: digit - 1)
@@ -60,7 +67,13 @@ struct FeedView: View {
         let open = store.openAsks.map(\.id)
         guard !open.isEmpty else { return }
         let index = selected.flatMap { open.firstIndex(of: $0) } ?? -step
-        selected = open[min(max(index + step, 0), open.count - 1)]
+        store.selectedAsk = open[min(max(index + step, 0), open.count - 1)]
+    }
+
+    private func openEvidence() {
+        guard let item = store.openAsks.first(where: { $0.id == selected }),
+              let evidence = item.report.evidence.first else { return }
+        store.open(evidence)
     }
 
     private func answer(option: Int) {
@@ -71,7 +84,7 @@ struct FeedView: View {
         store.answer(ask.address, with: ask.options[option])
         // The next ask, so a run of asks is answered without leaving the keys.
         let rest = open.filter { $0.id != ask.address }
-        selected = rest.isEmpty ? nil : rest[min(index, rest.count - 1)].id
+        store.selectedAsk = rest.isEmpty ? nil : rest[min(index, rest.count - 1)].id
     }
 }
 
@@ -101,9 +114,17 @@ private struct ReportCard: View {
             }
 
             if !report.evidence.isEmpty {
-                Text(report.evidence.count == 1 ? "1 piece of evidence" : "\(report.evidence.count) pieces of evidence")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
+                FlowLayout(spacing: 4) {
+                    ForEach(report.evidence, id: \.self) { address in
+                        Button(evidenceLabel(address)) { store.open(address) }
+                            .buttonStyle(.plain)
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(.white.opacity(0.06), in: .rect(cornerRadius: 4))
+                    }
+                }
             }
         }
         .padding(10)
