@@ -35,14 +35,17 @@ struct AsksMenu: View {
     }
 }
 
+/// Colony's mark, with a filled diamond and the count while asks wait: a diamond is what you decide.
 struct MenuBarLabel: View {
     let waiting: Int
 
     var body: some View {
         if waiting > 0 {
-            Label("\(waiting)", systemImage: "diamond.fill").labelStyle(.titleAndIcon)
+            Label { Text("◆ \(waiting)") } icon: { mark }.labelStyle(.titleAndIcon)
         } else {
-            Image(systemName: "diamond")
+            mark
         }
     }
+
+    private var mark: Image { Image("ColonyTemplate", label: Text("Colony")) }
 }

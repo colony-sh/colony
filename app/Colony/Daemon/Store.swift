@@ -65,6 +65,7 @@ final class Store {
     var agentEvents: [AgentEvent] = []
     /// Why the last control (pause, run now, a message...) was refused.
     var controlError: String?
+    let mirror = Mirror()
 
     /// New asks after the first snapshot. The app uses it for notifications.
     @ObservationIgnored var onNewAsks: (([OpenAsk]) -> Void)?
