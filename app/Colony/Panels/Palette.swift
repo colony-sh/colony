@@ -88,6 +88,8 @@ struct Palette: View {
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.1)))
         .shadow(radius: 24)
         .onAppear { fieldFocused = true }
+        // Esc only reaches it while it has focus, so it never stays open without it.
+        .onChange(of: fieldFocused) { _, focused in if !focused { close() } }
         .onKeyPress(.escape) { close(); return .handled }
         .onKeyPress(.downArrow) { index = min(index + 1, max(shown.count - 1, 0)); return .handled }
         .onKeyPress(.upArrow) { index = max(index - 1, 0); return .handled }
