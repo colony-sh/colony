@@ -49,6 +49,8 @@ struct Chat: Decodable, Sendable {
     /// The daemon's own words for an action, and which it is.
     struct Action: Decodable, Sendable {
         let text: String
+        /// What starting work hands to the planner, to read before you say yes.
+        let detail: String?
         let action: Kind
         struct Kind: Decodable, Sendable { let `do`: String }
     }

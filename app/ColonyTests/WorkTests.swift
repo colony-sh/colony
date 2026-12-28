@@ -87,12 +87,13 @@ private let report = #"{"address":"colony://local/data/work/3","agent":"factory"
     let json = #"""
     {"messages":[{"id":1,"at":1,"you":true,"text":"hi","yes":null,"results":[]},
      {"id":2,"at":2,"you":false,"text":"ok","answers":1,"staged":[4],"show":[2],"yes":null,"results":[],
-      "actions":[{"text":"Start #4 New","action":{"do":"start","work":4}},{"text":"Start #1 Old","action":{"do":"start","work":1}}],
+      "actions":[{"text":"Start #4 New","detail":"In r. Brief: b","action":{"do":"start","work":4}},{"text":"Start #1 Old","action":{"do":"start","work":1}}],
       "dashboard":{"name":"Now","span":"","blocks":[{"title":"t","kind":"number","unit":"seconds","sql":"SELECT 1"}]}}],
      "directions":[{"id":3,"text":"Only bugs","repo":null}],"dashboards":[],"thinking":false}
     """#
     let chat = try decoder.decode(Chat.self, from: Data(json.utf8))
     #expect(chat.messages[1].yesLabel == "Start all 2")
+    #expect(chat.messages[1].actions?.map(\.detail) == ["In r. Brief: b", nil])
     #expect(chat.messages[1].dashboard?.blocks.first?.unit == "seconds")
 
     let figures = try decoder.decode(Figures.self, from: Data(#"""

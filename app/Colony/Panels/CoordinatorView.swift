@@ -205,7 +205,13 @@ private struct MessageView: View {
             }
         } else {
             VStack(alignment: .leading, spacing: 6) {
-                ForEach(Array(actions.enumerated()), id: \.offset) { Text($1.text).textSelection(.enabled) }
+                ForEach(Array(actions.enumerated()), id: \.offset) { _, action in
+                    Text(action.text)
+                    if let detail = action.detail {
+                        Text(detail).font(.system(size: 12)).foregroundStyle(.dim).padding(.bottom, 4)
+                    }
+                }
+                .textSelection(.enabled)
                 if store.deciding.contains(message.id) {
                     Text("Sending…").font(.system(size: 12)).foregroundStyle(.dim)
                 } else {
@@ -238,6 +244,9 @@ private struct DecisionRow: View {
                 Text(work.fact.isEmpty ? "Staged in \(work.repoName)" : work.fact)
                     .font(.system(size: 12))
                     .foregroundStyle(work.colorState == "waiting" ? theme.dim : theme.color(work.colorState))
+                if work.state == "staged", !work.brief.isEmpty {
+                    Text(work.brief).font(.system(size: 12)).foregroundStyle(.dim).lineLimit(4)
+                }
                 if let error = work.ask.flatMap({ store.failed[$0.address] }) {
                     Text(error).font(.system(size: 11)).foregroundStyle(theme.failed)
                 }
