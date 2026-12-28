@@ -8,7 +8,7 @@ struct AsksMenu: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if store.openAsks.isEmpty {
-                Text("Nothing is waiting for you.").foregroundStyle(.secondary)
+                Text("Nothing is waiting for you.").foregroundStyle(.dim)
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
@@ -16,7 +16,7 @@ struct AsksMenu: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(item.report.source)
                                 .font(.system(size: 11))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.dim)
                             AskLine(ask: item.ask, selected: false, store: store)
                         }
                     }

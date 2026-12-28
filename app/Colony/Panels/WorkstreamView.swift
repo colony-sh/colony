@@ -2,6 +2,7 @@ import SwiftUI
 
 /// One agent's workstream: what it is set up to do, then every run, newest first.
 struct WorkstreamView: View {
+    @Environment(\.theme) private var theme
     let agent: Agent
     let store: Store
 
@@ -20,11 +21,11 @@ struct WorkstreamView: View {
                         PanelTitle(text: agent.name.uppercased())
                         Button { store.select(agent: nil) } label: { Image(systemName: "xmark") }
                             .buttonStyle(.plain)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.dim)
                             .help("Back to the feed")
                             .padding(.trailing, 12)
                     }
-                    .background(.background)
+                    .background(theme.background)
                 }
             }
             .padding(.bottom, 12)
@@ -34,7 +35,7 @@ struct WorkstreamView: View {
     private var details: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                Circle().fill(stateColor(agent.state)).frame(width: 7, height: 7)
+                StateDot(state: agent.state)
                 Text(summary)
             }
             .font(.system(size: 12))
@@ -45,20 +46,20 @@ struct WorkstreamView: View {
                             .font(.system(size: 11, design: .monospaced))
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
-                            .background(.white.opacity(0.06), in: .rect(cornerRadius: 4))
+                            .background(theme.fill(0.06), in: .rect(cornerRadius: 4))
                     }
                 }
             }
             if !agent.notes.isEmpty {
-                Text("NOTES").font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
+                Text("NOTES").font(.system(size: 10, weight: .semibold)).foregroundStyle(.dim)
                 ForEach(agent.notes, id: \.self) { note in
-                    Text(note).font(.system(size: 12)).foregroundStyle(.secondary)
+                    Text(note).font(.system(size: 12)).foregroundStyle(.dim)
                 }
             }
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.white.opacity(0.04), in: .rect(cornerRadius: 8))
+        .background(theme.fill(0.04), in: .rect(cornerRadius: 8))
         .padding(.horizontal, 10)
     }
 
@@ -76,6 +77,7 @@ struct WorkstreamView: View {
 /// Pause, resume, run now and retire, and a message for the next run. Return sends the
 /// message; Retire asks once more in place.
 private struct AgentControls: View {
+    @Environment(\.theme) private var theme
     let agent: Agent
     let store: Store
 
@@ -94,7 +96,7 @@ private struct AgentControls: View {
                 }
                 Spacer(minLength: 0)
                 if confirmRetire {
-                    Text("Stop for good?").font(.system(size: 11)).foregroundStyle(.secondary)
+                    Text("Stop for good?").font(.system(size: 11)).foregroundStyle(.dim)
                     button("Retire", "retire", role: .destructive)
                     Button("Cancel") { confirmRetire = false }
                 } else {
@@ -109,18 +111,18 @@ private struct AgentControls: View {
                 .disabled(sending)
                 .onSubmit(send)
             if let waiting = agent.messages, !waiting.isEmpty {
-                Text("WAITING FOR THE NEXT RUN").font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
+                Text("WAITING FOR THE NEXT RUN").font(.system(size: 10, weight: .semibold)).foregroundStyle(.dim)
                 ForEach(Array(waiting.enumerated()), id: \.offset) { _, text in
-                    Text(text).font(.system(size: 12)).foregroundStyle(.secondary)
+                    Text(text).font(.system(size: 12)).foregroundStyle(.dim)
                 }
             }
             if let error = store.controlError {
-                Text(error).font(.system(size: 11)).foregroundStyle(.red)
+                Text(error).font(.system(size: 11)).foregroundStyle(theme.failed)
             }
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.white.opacity(0.04), in: .rect(cornerRadius: 8))
+        .background(theme.fill(0.04), in: .rect(cornerRadius: 8))
         .padding(.horizontal, 10)
         .onChange(of: agent.name) {
             message = ""
@@ -164,13 +166,13 @@ private struct RunRow: View {
         } else {
             // No report: an idle run, or one still going.
             HStack(spacing: 6) {
-                Circle().fill(run.answered == nil ? Color.green : .gray).frame(width: 7, height: 7)
+                StateDot(state: run.answered == nil ? "running" : "idle")
                 Text(["run \(run.run)", run.answered == nil ? "running" : "idle", detail].compactMap { $0 }.joined(separator: " · "))
                 Spacer(minLength: 0)
-                if let fired = run.fired { Text(shortTime(fired)).foregroundStyle(.tertiary) }
+                if let fired = run.fired { Text(shortTime(fired)).foregroundStyle(.dim) }
             }
             .font(.system(size: 11))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.dim)
             .padding(.horizontal, 20)
             .padding(.vertical, 4)
         }

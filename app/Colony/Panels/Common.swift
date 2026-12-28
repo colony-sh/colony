@@ -1,27 +1,41 @@
 import SwiftUI
 
 struct PanelTitle: View {
+    @Environment(\.theme) private var theme
     let text: String
 
     var body: some View {
         Text(text)
             .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.dim)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .background(.background)
+            .background(theme.background)
     }
 }
 
-/// One colour per state, shared by agents and reports.
-func stateColor(_ state: String) -> Color {
-    switch state {
-    case "running", "acted": .green
-    case "parked", "needs_you", "needsyou": .orange
-    case "blocked", "missed": .red
-    case "paused": .yellow
-    default: .gray
+/// A circle for what agents do, a diamond for what you decide.
+struct StateDot: View {
+    @Environment(\.theme) private var theme
+    let state: String
+    var gate = false
+    /// Nothing there now: an outline.
+    var hollow = false
+
+    var body: some View {
+        let color = theme.color(state)
+        Group {
+            if gate {
+                Rectangle().fill(hollow ? .clear : color).stroke(color, lineWidth: 1.5)
+                    .frame(width: 6, height: 6).rotationEffect(.degrees(45))
+            } else {
+                Circle().fill(hollow ? .clear : color).stroke(color, lineWidth: hollow ? 1.5 : 0)
+                    .frame(width: 7, height: 7)
+            }
+        }
+        .frame(width: 9, height: 9)
+        .accessibilityHidden(true)
     }
 }
 

@@ -4,8 +4,8 @@ import Testing
 
 private func item(_ id: Int, _ state: String, active: String? = nil, asks: Bool = false) -> String {
     let who = active.map { "\"\($0)\"" } ?? "null"
-    let ask = asks ? #"{"address":"colony://local/data/work/\#(id)/ask/1","question":"q","options":[]}"# : "null"
-    return #"{"id":\#(id),"address":"colony://local/data/work/\#(id)","title":"t\#(id)","brief":"","repo":"/r","base":"main","source":null,"branch":"factory/\#(id)","state":"\#(state)","active":\#(who),"fails":0,"ask":\#(ask),"has_plan":false,"has_diff":false,"history":[{"at":1,"state":"plan","why":"filed"}]}"#
+    let ask = asks ? #"{"address":"colony://local/data/work/\#(id)/ask/1","question":"q","options":["start","revise","drop"]}"# : "null"
+    return #"{"id":\#(id),"address":"colony://local/data/work/\#(id)","title":"t\#(id)","brief":"","repo":"/r","base":"main","source":null,"branch":"factory/\#(id)","state":"\#(state)","active":\#(who),"fails":0,"ask":\#(ask),"has_plan":false,"has_diff":false,"plan":null,"history":[{"at":1,"state":"plan","why":"filed"}]}"#
 }
 
 /// What waits on you comes first, then what is being worked on; only the newest finished show.
@@ -19,7 +19,31 @@ private func item(_ id: Int, _ state: String, active: String? = nil, asks: Bool 
     let work = try decoder.decode([WorkItem].self, from: Data(json.utf8))
     let board = WorkItem.board(work, finished: 1)
     #expect(board.map(\.id) == [6, 2, 3, 4, 5])
+    #expect(BoardColumn.allCases.map { $0.items(work).map(\.id) } == [[6], [], [2], [3], [4], [], [1]])
     #expect(board.map(\.detail) == ["staged · you", "plan gate · you", "build · factory-builder", "verify", "dropped"])
+}
+
+/// A drop leaves the board at once. Undone, nothing is sent; else the daemon gets it.
+@MainActor
+@Test func aDropCanBeUndone() async throws {
+    let decoder = JSONDecoder()
+    decoder.keyDecodingStrategy = .convertFromSnakeCase
+    let work = try decoder.decode(WorkItem.self, from: Data(item(6, "staged", asks: true).utf8))
+    let ask = try #require(work.ask).address
+    let store = Store(path: "/nonexistent")
+    store.work = [work]
+
+    store.drop(work, after: .milliseconds(50))
+    #expect(store.board.isEmpty)
+    store.undoDrop()
+    try await Task.sleep(for: .milliseconds(120))
+    #expect(store.board.map(\.id) == [6])
+    #expect(store.failed[ask] == nil)
+
+    store.drop(work, after: .milliseconds(1))
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(store.failed[ask] == "colonyd is not connected")
+    #expect(store.board.map(\.id) == [6])
 }
 
 /// Filing selects the new work; a daemon without the factory shows no board and stays connected.
@@ -51,7 +75,33 @@ func workIsFiledAndAnOlderDaemonHasNoBoard(hasFactory: Bool) async throws {
     let refused = await store.file(title: "t", brief: "", repo: "/r")
     #expect((refused == nil) == hasFactory)
     #expect(store.selectedWork == (hasFactory ? 3 : nil))
-    #expect(store.selectedAgent == (hasFactory ? nil : "a"))
+    #expect(store.screen == (hasFactory ? .board : .terminal))
 }
 
 private let report = #"{"address":"colony://local/data/work/3","agent":"factory","run":3,"at":0,"headline":"h","status":"fine","body":"","evidence":[],"asks":[]}"#
+
+/// The coordinator's reply as the daemon sends it, and how a dashboard's figures read.
+@Test func theChatAndItsFiguresDecode() throws {
+    let decoder = JSONDecoder()
+    decoder.keyDecodingStrategy = .convertFromSnakeCase
+    let json = #"""
+    {"messages":[{"id":1,"at":1,"you":true,"text":"hi","yes":null,"results":[]},
+     {"id":2,"at":2,"you":false,"text":"ok","answers":1,"staged":[4],"show":[2],"yes":null,"results":[],
+      "actions":[{"text":"Start #4 New","detail":"In r. Brief: b","action":{"do":"start","work":4}},{"text":"Start #1 Old","action":{"do":"start","work":1}}],
+      "dashboard":{"name":"Now","span":"","blocks":[{"title":"t","kind":"number","unit":"seconds","sql":"SELECT 1"}]}}],
+     "directions":[{"id":3,"text":"Only bugs","repo":null}],"dashboards":[],"thinking":false}
+    """#
+    let chat = try decoder.decode(Chat.self, from: Data(json.utf8))
+    #expect(chat.messages[1].yesLabel == "Start all 2")
+    #expect(chat.messages[1].actions?.map(\.detail) == ["In r. Brief: b", nil])
+    #expect(chat.messages[1].dashboard?.blocks.first?.unit == "seconds")
+
+    let figures = try decoder.decode(Figures.self, from: Data(#"""
+    {"repos":["a"],"results":[{"columns":["x"],"rows":[["Plan",16800],[null,58.4],["b",41200000]]},{"error":"no"}]}
+    """#.utf8))
+    let rows = try #require(figures.results[0].rows)
+    #expect(rows[0][1].shown("seconds") == "4h 40m")
+    #expect(rows[1].map { $0.shown("percent") } == ["–", "58%"])
+    #expect(rows[2][1].number == 41_200_000)
+    #expect(figures.results[1].error == "no")
+}
