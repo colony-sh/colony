@@ -8,12 +8,19 @@ struct ColonyApp: App {
         Window("Colony", id: "main") {
             ContentView(store: delegate.store)
                 .frame(minWidth: 900, minHeight: 560)
-                .preferredColorScheme(.dark)
+                .inYourColors()
         }
         .commands {
             CommandMenu("Go") {
                 Button("Go to…") { delegate.store.paletteRequest += 1 }
                     .keyboardShortcut("k")
+                if delegate.store.work != nil {
+                    Divider()
+                    ForEach(Array(Store.Screen.allCases.enumerated()), id: \.element) { index, screen in
+                        Button(screen.rawValue) { delegate.store.show(screen) }
+                            .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")))
+                    }
+                }
             }
             CommandMenu("Asks") {
                 Button("Answer Asks") { delegate.store.focusAsksRequest += 1 }
@@ -31,46 +38,27 @@ struct ColonyApp: App {
 
 struct ContentView: View {
     let store: Store
-    @State private var terminalFocusRequest = 0
+    @Environment(\.theme) private var theme
+    @State private var showAppearance = false
     @FocusState private var asksFocused: Bool
     @FocusState private var openFocused: Bool
     @State private var showPalette = false
 
     var body: some View {
         VStack(spacing: 0) {
-            Header(link: store.link, waiting: store.waiting, hasData: !store.agents.isEmpty)
+            Header(store: store, showAppearance: $showAppearance)
             Divider()
             HStack(spacing: 0) {
                 AgentsView(store: store).frame(width: 220)
                 Divider()
-                // The split appears at once, so the terminal reflows a single time.
-                VStack(spacing: 0) {
-                    TerminalPane(focusRequest: terminalFocusRequest)
-                    if let opened = store.opened {
-                        Divider()
-                        OpenView(opened: opened, close: closeOpened)
-                            .frame(height: 280)
-                            .focusable()
-                            .focused($openFocused)
-                            .focusEffectDisabled()
-                            .onKeyPress(.escape) { closeOpened(); return .handled }
-                    }
+                // The terminal keeps its size and its shell behind the other screens.
+                ZStack {
+                    terminal
+                        .opacity(store.screen == .terminal ? 1 : 0)
+                        .allowsHitTesting(store.screen == .terminal)
+                        .accessibilityHidden(store.screen != .terminal)
+                    if store.screen == .board { BoardView(store: store).background(theme.background) }
                 }
-                .frame(maxWidth: .infinity)
-                Divider()
-                Group {
-                    if let agent = store.agents.first(where: { $0.name == store.selectedAgent }) {
-                        WorkstreamView(agent: agent, store: store)
-                    } else if let work = store.work?.first(where: { $0.id == store.selectedWork }) {
-                        WorkView(work: work, store: store)
-                    } else {
-                        FeedView(store: store, focused: $asksFocused) {
-                            asksFocused = false
-                            terminalFocusRequest += 1
-                        }
-                    }
-                }
-                .frame(width: 340)
             }
         }
         .overlay(alignment: .bottomTrailing) {
@@ -83,56 +71,113 @@ struct ContentView: View {
                 Palette(store: store) {
                     showPalette = false
                 } answer: { ask in
-                    store.select(agent: nil)
+                    showAsks()
                     store.selectedAsk = ask
-                    asksFocused = true
                 }
                 .padding(.top, 72)
             }
         }
-        .onChange(of: store.focusAsksRequest) {
-            store.select(agent: nil)
-            asksFocused = true
+        .overlay(alignment: .topTrailing) {
+            if showAppearance { AppearanceView { showAppearance = false }.padding(.top, 44).padding(.trailing, 10) }
         }
+        .onChange(of: store.focusAsksRequest) { showAsks() }
         .onChange(of: store.paletteRequest) { showPalette = true }
         .onChange(of: store.opened) { _, opened in if opened != nil { openFocused = true } }
     }
 
+    private var terminal: some View {
+        HStack(spacing: 0) {
+            // The split appears at once, so the terminal reflows a single time.
+            VStack(spacing: 0) {
+                TerminalPane(focusRequest: store.focusTerminalRequest)
+                if let opened = store.opened {
+                    Divider()
+                    OpenView(opened: opened, close: closeOpened)
+                        .frame(height: 280)
+                        .focusable()
+                        .focused($openFocused)
+                        .focusEffectDisabled()
+                        .onKeyPress(.escape) { closeOpened(); return .handled }
+                }
+            }
+            .frame(maxWidth: .infinity)
+            Divider()
+            Group {
+                if let agent = store.agents.first(where: { $0.name == store.selectedAgent }) {
+                    WorkstreamView(agent: agent, store: store)
+                } else {
+                    FeedView(store: store, focused: $asksFocused) {
+                        asksFocused = false
+                        store.focusTerminalRequest += 1
+                    }
+                }
+            }
+            .frame(width: 340)
+        }
+    }
+
+    private func showAsks() {
+        store.screen = .terminal
+        store.select(agent: nil)
+        asksFocused = true
+    }
+
     private func closeOpened() {
         store.opened = nil
-        terminalFocusRequest += 1
+        store.focusTerminalRequest += 1
     }
 }
 
 struct Header: View {
-    let link: Store.Link
-    let waiting: Int
-    let hasData: Bool
+    let store: Store
+    @Binding var showAppearance: Bool
+    @Environment(\.theme) private var theme
 
     var body: some View {
         HStack(spacing: 12) {
-            Text("colony").bold()
-            status
-            Spacer()
-            if waiting > 0 {
-                Text(waiting == 1 ? "1 ask waiting" : "\(waiting) asks waiting").foregroundStyle(.orange)
+            HStack(spacing: 12) {
+                Text("colony").bold()
+                status.lineLimit(1)
+                Spacer(minLength: 0)
             }
-            Text("⌘K").foregroundStyle(.secondary)
+            if store.work != nil {
+                Picker("View", selection: Binding(get: { store.screen }, set: { store.show($0) })) {
+                    ForEach(Store.Screen.allCases, id: \.self) { Text($0.rawValue) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+            }
+            HStack(spacing: 12) {
+                Spacer(minLength: 0)
+                if store.waiting > 0 {
+                    Text(store.waiting == 1 ? "1 ask waiting" : "\(store.waiting) asks waiting")
+                        .foregroundStyle(theme.needsYou)
+                }
+                Text("⌘K").foregroundStyle(.dim)
+                Button { showAppearance.toggle() } label: {
+                    Image(systemName: "circle.lefthalf.filled").frame(width: 24, height: 24).contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .background(showAppearance ? theme.fill(0.13) : .clear, in: .rect(cornerRadius: 6))
+                .help("Appearance")
+                .accessibilityLabel("Appearance")
+            }
         }
         .font(.system(size: 12))
         .padding(.horizontal, 12)
-        .frame(height: 32)
+        .frame(height: 36)
     }
 
     @ViewBuilder private var status: some View {
-        switch link {
+        switch store.link {
         case .connecting:
-            Label("colonyd", systemImage: "circle.dotted").foregroundStyle(.secondary)
+            Label("colonyd", systemImage: "circle.dotted").foregroundStyle(.dim)
         case .connected(let hello):
-            Label("colonyd  pid \(hello.pid)", systemImage: "circle.fill").foregroundStyle(.green)
+            Label("colonyd  pid \(hello.pid)", systemImage: "circle.fill").foregroundStyle(theme.running)
         case .down(let why):
-            Label(hasData ? "colonyd not reachable, showing the last state: \(why)" : "colonyd not reachable: \(why)", systemImage: "circle")
-                .foregroundStyle(.orange)
+            Label(!store.agents.isEmpty ? "colonyd not reachable, showing the last state: \(why)" : "colonyd not reachable: \(why)", systemImage: "circle")
+                .foregroundStyle(theme.needsYou)
         }
     }
 }

@@ -52,6 +52,10 @@ struct WorkItem: Decodable, Sendable, Identifiable {
     let ask: OpenQuestion?
     let hasPlan: Bool
     let hasDiff: Bool
+    /// Nil from a daemon that does not send it, or before the planner is done.
+    let plan: Plan?
+    /// Failed steps since you last answered.
+    let fails: Int
     let history: [Step]
 
     var isFinished: Bool { state == "merged" || state == "dropped" }
@@ -61,7 +65,18 @@ struct WorkItem: Decodable, Sendable, Identifiable {
         return [state.replacingOccurrences(of: "_", with: " "), with].compactMap { $0 }.joined(separator: " · ")
     }
 
-    struct OpenQuestion: Decodable, Sendable { let address: String }
+    struct OpenQuestion: Decodable, Sendable {
+        let address: String
+        let question: String
+        /// Empty: it takes your words.
+        let options: [String]
+    }
+
+    struct Plan: Decodable, Sendable {
+        let spec: String
+        let checks: [String]
+        let scenarios: [String]
+    }
 
     struct Step: Decodable, Sendable {
         let at: Int64
@@ -78,6 +93,71 @@ struct WorkItem: Decodable, Sendable, Identifiable {
             + open.filter { $0.ask == nil && $0.active != nil }
             + open.filter { $0.ask == nil && $0.active == nil }
             + newest.filter(\.isFinished).prefix(finished)
+    }
+
+    var repoName: String { (repo as NSString).lastPathComponent }
+
+    /// "Issue 12", "Failing CI", "TODO in Models.swift": where the scout found it.
+    var sourceName: String? {
+        guard let source else { return nil }
+        if source.hasPrefix("issue#") { return "Issue \(source.dropFirst(6))" }
+        if source.hasPrefix("ci:") { return "Failing CI" }
+        if source.hasPrefix("todo:") {
+            let file = source.dropFirst(5).split(separator: "@").first.map(String.init) ?? ""
+            return "TODO in \((file as NSString).lastPathComponent)"
+        }
+        return source.prefix(1).uppercased() + source.dropFirst()
+    }
+
+    /// Nil when dropped: it is off the board.
+    var column: BoardColumn? {
+        switch state {
+        case "staged": .staged
+        case "plan": .plan
+        case "plan_gate": .approve
+        case "build", "stuck": .build
+        case "verify": .verify
+        case "merge_gate", "merge": .merge
+        case "merged": .merged
+        default: nil
+        }
+    }
+
+    /// The daemon ran the checks before it let the work past Build.
+    var checksPassed: Bool { ["verify", "merge_gate", "merge", "merged"].contains(state) }
+    var scenariosPassed: Bool { ["merge_gate", "merge", "merged"].contains(state) }
+
+    /// One line for its card.
+    var fact: String {
+        switch state {
+        case "staged", "merged": return ""
+        case "plan_gate": return plan.map { "\($0.checks.count) checks, \($0.scenarios.count) scenarios" } ?? "Plan ready"
+        case "merge_gate": return "Every check and scenario passed"
+        case "stuck": return "Out of attempts"
+        default:
+            let now = active == nil ? "Waiting its turn" : "Running"
+            return fails == 0 ? now : "\(now), failed \(fails == 1 ? "once" : "\(fails) times")"
+        }
+    }
+}
+
+/// The board, left to right.
+enum BoardColumn: String, CaseIterable, Identifiable {
+    case staged = "Staged", plan = "Plan", approve = "You approve", build = "Build"
+    case verify = "Verify", merge = "You merge", merged = "Merged"
+
+    var id: Self { self }
+    /// A decision of yours, not a station.
+    var isGate: Bool { self == .approve || self == .merge }
+
+    /// This column's work: what waits on you, what a station is on, then in the order the line
+    /// takes it, oldest first. What was staged or merged last is on top, the newest 20 merged.
+    func items(_ work: [WorkItem]) -> [WorkItem] {
+        let mine = work.filter { $0.column == self }
+        if self == .staged { return mine.sorted { $0.id > $1.id } }
+        if self == .merged { return Array(mine.sorted { $0.id > $1.id }.prefix(20)) }
+        func rank(_ item: WorkItem) -> Int { item.ask != nil ? 0 : item.active != nil ? 1 : 2 }
+        return mine.sorted { (rank($0), $0.id) < (rank($1), $1.id) }
     }
 }
 

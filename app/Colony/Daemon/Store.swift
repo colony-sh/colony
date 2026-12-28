@@ -17,7 +17,15 @@ final class Store {
         case down(String)
     }
 
+    /// The full-size views the header switches between.
+    enum Screen: String, CaseIterable {
+        case board = "Board", terminal = "Terminal"
+    }
+
     var link: Link = .connecting
+    var screen: Screen = .terminal
+    /// Bumped to give the terminal keyboard focus.
+    var focusTerminalRequest = 0
     var agents: [Agent] = []
     /// The factory line. Nil from a daemon older than the `work` method.
     var work: [WorkItem]?
@@ -39,8 +47,10 @@ final class Store {
     var opened: Opened?
     /// The agent whose workstream the right column shows, by name; nil shows the feed.
     var selectedAgent: String?
-    /// The work the right column shows, by number. Never set together with `selectedAgent`.
+    /// The work the board shows in detail, by number.
     var selectedWork: Int?
+    /// Dropped on the board, and not yet sent: see `drop`.
+    private(set) var dropping: WorkItem?
     /// The selected agent's events, oldest first.
     var agentEvents: [AgentEvent] = []
     /// Why the last control (pause, run now, a message...) was refused.
@@ -54,6 +64,7 @@ final class Store {
     private let path: String
     private var client: ADEClient?
     private var seenAsks: Set<String>?
+    private var dropTimer: Task<Void, Never>?
 
     init(path: String = ADEClient.defaultPath) {
         self.path = path
@@ -121,14 +132,50 @@ final class Store {
         }
     }
 
+    func show(_ screen: Screen) {
+        self.screen = screen
+        if screen == .terminal { focusTerminalRequest += 1 }
+    }
+
     func select(work id: Int?) {
-        select(agent: nil)
         selectedWork = id
+        if id != nil { screen = .board }
+    }
+
+    /// The factory line less what you dropped.
+    var board: [WorkItem] {
+        (work ?? []).filter { item in
+            item.id != dropping?.id && item.ask.flatMap { pending[$0.address] } != "drop"
+        }
+    }
+
+    /// Takes the work off the board now and tells the daemon after `delay`, since the daemon
+    /// cannot take a drop back. If the app quits before that, nothing was dropped.
+    func drop(_ item: WorkItem, after delay: Duration = .seconds(5)) {
+        sendDrop()
+        dropping = item
+        if selectedWork == item.id { selectedWork = nil }
+        dropTimer = Task {
+            try? await Task.sleep(for: delay)
+            if !Task.isCancelled { sendDrop() }
+        }
+    }
+
+    func undoDrop() {
+        dropTimer?.cancel()
+        dropping = nil
+    }
+
+    private func sendDrop() {
+        dropTimer?.cancel()
+        guard let ask = dropping?.ask else { return }
+        dropping = nil
+        answer(ask.address, with: "drop")
     }
 
     /// Nil goes back to the feed.
     func select(agent name: String?) {
-        selectedWork = nil
+        if name != nil { screen = .terminal }
         guard name != selectedAgent else { return }
         controlError = nil
         selectedAgent = name
@@ -147,20 +194,23 @@ final class Store {
 
     /// Resolves an address through the daemon. Parsing runs off the main thread, so a large
     /// output never costs a frame.
-    func open(_ address: String) {
+    func resolve(_ address: String) async -> Opened {
         guard let client else {
-            opened = Opened(address: address, lines: [], error: "colonyd is not connected")
-            return
+            return Opened(address: address, lines: [], error: "colonyd is not connected")
         }
-        Task {
-            do {
-                let reply = try await client.raw("open", params: ["address": address])
-                let lines = try await Task.detached { try Opened.lines(from: reply) }.value
-                opened = Opened(address: address, lines: lines, error: nil)
-            } catch {
-                opened = Opened(address: address, lines: [], error: String(describing: error))
-            }
+        do {
+            let reply = try await client.raw("open", params: ["address": address])
+            let lines = try await Task.detached { try Opened.lines(from: reply) }.value
+            return Opened(address: address, lines: lines, error: nil)
+        } catch {
+            return Opened(address: address, lines: [], error: String(describing: error))
         }
+    }
+
+    /// Shows an address under the terminal.
+    func open(_ address: String) {
+        screen = .terminal
+        Task { opened = await resolve(address) }
     }
 
     /// Follows the daemon; on any failure, keeps the last state on screen and retries every 2 s.
