@@ -100,7 +100,7 @@ struct ReportCard: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Circle().fill(stateColor(report.status)).frame(width: 7, height: 7)
-                Text(["\(report.agent) · run \(report.run)", detail].compactMap { $0 }.joined(separator: " · "))
+                Text([report.source, detail].compactMap { $0 }.joined(separator: " · "))
                 Spacer(minLength: 0)
                 Text(shortTime(report.date)).foregroundStyle(.tertiary)
             }
