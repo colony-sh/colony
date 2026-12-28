@@ -24,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             if let address = env["COLONY_ADE_OPEN"] { store.open(address) }
             if env["COLONY_ADE_PALETTE"] != nil { store.paletteRequest += 1 }
             if let agent = env["COLONY_ADE_AGENT"] { store.select(agent: agent) }
+            if let work = env["COLONY_ADE_WORK"].flatMap(Int.init) { store.select(work: work) }
         }
         #endif
     }
@@ -44,7 +45,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 center.setNotificationCategories(categories)
             }
             let content = UNMutableNotificationContent()
-            content.title = "\(item.report.agent) · run \(item.report.run)"
+            content.title = item.report.source
             content.body = item.ask.note ? "Note: \(item.ask.question)" : item.ask.question
             content.categoryIdentifier = category
             content.userInfo = ["ask": item.ask.address, "options": item.ask.options]

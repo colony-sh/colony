@@ -1,8 +1,10 @@
 import SwiftUI
 
-/// Click an agent to see its workstream in the right column; click it again for the feed.
+/// The agents and the factory line. Click one to see it in the right column; click it again
+/// for the feed.
 struct AgentsView: View {
     let store: Store
+    @State private var filing = false
 
     var body: some View {
         ScrollView {
@@ -19,8 +21,59 @@ struct AgentsView: View {
                 } header: {
                     PanelTitle(text: "AGENTS")
                 }
+                if let work = store.work { factory(work) }
             }
         }
+        .sheet(isPresented: $filing) { FileWorkView(store: store) }
+    }
+
+    private func factory(_ work: [WorkItem]) -> some View {
+        Section {
+            if work.isEmpty {
+                Text("Nothing on the line.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 12)
+            }
+            ForEach(WorkItem.board(work)) { item in
+                let selected = store.selectedWork == item.id
+                WorkRow(work: item)
+                    .background(selected ? Color.accentColor.opacity(0.25) : .clear, in: .rect(cornerRadius: 6))
+                    .padding(.horizontal, 6)
+                    .contentShape(.rect)
+                    .onTapGesture { store.select(work: selected ? nil : item.id) }
+            }
+        } header: {
+            HStack {
+                PanelTitle(text: "FACTORY")
+                Button { filing = true } label: { Image(systemName: "plus") }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .help("File work")
+                    .accessibilityLabel("File work")
+                    .padding(.trailing, 12)
+            }
+            .background(.background)
+        }
+    }
+}
+
+private struct WorkRow: View {
+    let work: WorkItem
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Circle().fill(stateColor(work.colorState)).frame(width: 7, height: 7)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(work.title).font(.system(size: 13, weight: .medium)).lineLimit(2)
+                Text(work.detail).font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            Text("\(work.id)").font(.system(size: 11)).foregroundStyle(.tertiary)
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 6)
+        .opacity(work.isFinished ? 0.45 : 1)
     }
 }
 

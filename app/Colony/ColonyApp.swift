@@ -62,6 +62,8 @@ struct ContentView: View {
                 Group {
                     if let agent = store.agents.first(where: { $0.name == store.selectedAgent }) {
                         WorkstreamView(agent: agent, store: store)
+                    } else if let work = store.work?.first(where: { $0.id == store.selectedWork }) {
+                        WorkView(work: work, store: store)
                     } else {
                         FeedView(store: store, focused: $asksFocused) {
                             asksFocused = false

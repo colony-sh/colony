@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// ⌘K: go to an agent, an ask, a piece of evidence, or any colony:// address you type.
+/// ⌘K: go to an agent, a piece of work, an ask, a piece of evidence, or any colony:// address you type.
 /// ↑↓ pick, Return runs, Esc closes.
 struct Palette: View {
     let store: Store
@@ -31,9 +31,12 @@ struct Palette: View {
         all += store.agents.map { agent in
             Item(id: agent.address, title: agent.name, detail: "agent · \(agent.state)") { store.select(agent: agent.name) }
         }
+        all += WorkItem.board(store.work ?? [], finished: .max).map { work in
+            Item(id: work.address, title: work.title, detail: "work \(work.id) · \(work.detail)") { store.select(work: work.id) }
+        }
         all += (store.needsYou + store.feed).flatMap { report in
             report.evidence.map { address in
-                Item(id: address, title: "\(report.agent) run \(report.run) · \(evidenceLabel(address))", detail: "evidence") {
+                Item(id: address, title: "\(report.source) · \(evidenceLabel(address))", detail: "evidence") {
                     store.open(address)
                 }
             }
@@ -46,7 +49,7 @@ struct Palette: View {
     var body: some View {
         let shown = items
         VStack(spacing: 0) {
-            TextField("Go to an agent, an ask, evidence or a colony:// address", text: $query)
+            TextField("Go to an agent, work, an ask, evidence or a colony:// address", text: $query)
                 .textFieldStyle(.plain)
                 .font(.system(size: 15))
                 .padding(12)

@@ -19,6 +19,8 @@ final class Store {
 
     var link: Link = .connecting
     var agents: [Agent] = []
+    /// The factory line. Nil from a daemon older than the `work` method.
+    var work: [WorkItem]?
     /// Reports with an unanswered ask or note.
     var needsYou: [Report] = []
     /// Every other report, newest first.
@@ -37,6 +39,8 @@ final class Store {
     var opened: Opened?
     /// The agent whose workstream the right column shows, by name; nil shows the feed.
     var selectedAgent: String?
+    /// The work the right column shows, by number. Never set together with `selectedAgent`.
+    var selectedWork: Int?
     /// The selected agent's events, oldest first.
     var agentEvents: [AgentEvent] = []
     /// Why the last control (pause, run now, a message...) was refused.
@@ -105,7 +109,27 @@ final class Store {
         }
     }
 
+    /// Files work against a repository. Returns why the daemon refused it, or nil.
+    func file(title: String, brief: String, repo: String) async -> String? {
+        guard let client else { return "colonyd is not connected" }
+        do {
+            let filed = try await client.request(
+                "file", params: ["title": title, "brief": brief, "repo": repo], as: Filed.self)
+            select(work: filed.id)
+            return nil
+        } catch {
+            return String(describing: error)
+        }
+    }
+
+    func select(work id: Int?) {
+        select(agent: nil)
+        selectedWork = id
+    }
+
+    /// Nil goes back to the feed.
     func select(agent name: String?) {
+        selectedWork = nil
         guard name != selectedAgent else { return }
         controlError = nil
         selectedAgent = name
@@ -175,19 +199,30 @@ final class Store {
         for await _ in changes {
             async let agents = requests.request("agents", as: [Agent].self)
             async let feed = requests.request("feed", as: Feed.self)
-            show(agents: try await agents, feed: try await feed)
+            async let work = Self.work(requests)
+            show(agents: try await agents, feed: try await feed, work: try await work)
             await loadAgentEvents()
         }
         throw ADEClient.Failure.closed
     }
 
-    private func show(agents: [Agent], feed: Feed) {
+    /// Nil when the daemon does not know the method.
+    private static func work(_ client: ADEClient) async throws -> [WorkItem]? {
+        do {
+            return try await client.request("work", as: [WorkItem].self)
+        } catch ADEClient.Failure.daemon(let why) where why.contains("unknown method") {
+            return nil
+        }
+    }
+
+    private func show(agents: [Agent], feed: Feed, work: [WorkItem]?) {
         let first = self.agents.isEmpty && self.feed.isEmpty && needsYou.isEmpty
         let urgent = Set(feed.needsYou.map(\.id))
         let before = Set(openAsks.map(\.id))
         let answered = Set((feed.needsYou + feed.feed).flatMap(\.asks).filter { $0.answer != nil }.map(\.address))
         withAnimation(first ? nil : .snappy(duration: 0.15)) {
             self.agents = agents.sorted { ($0.isRetired ? 1 : 0, $0.name) < ($1.isRetired ? 1 : 0, $1.name) }
+            self.work = work
             needsYou = feed.needsYou
             self.feed = feed.feed.filter { !urgent.contains($0.id) }
             pending = pending.filter { !answered.contains($0.key) }
@@ -230,6 +265,10 @@ struct Opened: Equatable {
         }
         return lines
     }
+}
+
+private struct Filed: Decodable, Sendable {
+    let id: Int
 }
 
 private struct Answered: Decodable, Sendable {
