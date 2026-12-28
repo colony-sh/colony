@@ -1,6 +1,7 @@
 import SwiftUI
 
 /// One ask or proposed note. Click an option, or press its number when the ask is selected.
+/// An ask can also be put aside unanswered; a note has drop for that.
 struct AskLine: View {
     @Environment(\.theme) private var theme
     let ask: Ask
@@ -10,15 +11,25 @@ struct AskLine: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(ask.note ? "Note: \(ask.question)" : ask.question)
-                .font(.system(size: 12))
-                .lineLimit(4)
+            HStack(alignment: .top, spacing: 4) {
+                Text(ask.note ? "Note: \(ask.question)" : ask.question)
+                    .font(.system(size: 12))
+                    .lineLimit(4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if waits, !ask.note {
+                    CloseButton(label: "Dismiss without answering", size: 18) { store.dismiss(ask.address) }
+                }
+            }
             if let answer = ask.answer {
                 Text("✓ \(answer)\(ask.by.map { " · \($0)" } ?? "")")
                     .font(.system(size: 11))
                     .foregroundStyle(.dim)
             } else if let sent = store.pending[ask.address] {
                 Text("✓ \(sent) · sending")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.dim)
+            } else if !waits {
+                Text(ask.dismissed == true ? "Dismissed" : "Dismissed · sending")
                     .font(.system(size: 11))
                     .foregroundStyle(.dim)
             } else {
@@ -44,6 +55,10 @@ struct AskLine: View {
         .overlay {
             if selected { RoundedRectangle(cornerRadius: 6).stroke(theme.needsYou, lineWidth: 1.5) }
         }
+    }
+
+    private var waits: Bool {
+        ask.isOpen && store.pending[ask.address] == nil && !store.dismissing.contains(ask.address)
     }
 
     private var options: some View {

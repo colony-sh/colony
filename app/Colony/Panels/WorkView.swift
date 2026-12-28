@@ -95,7 +95,7 @@ struct WorkDetails: View {
         switch work.state {
         case "plan_gate": "The builder starts when you approve. It gets the spec and the checks, not the scenarios."
         case "staged": "Nothing runs until you start it."
-        default: store.needsYou.first { $0.address == work.address }?.body ?? ""
+        default: (store.needsYou + store.feed).first { $0.address == work.address }?.body ?? ""
         }
     }
 

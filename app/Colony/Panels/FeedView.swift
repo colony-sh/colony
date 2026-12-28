@@ -1,8 +1,9 @@
 import SwiftUI
 
 /// What needs you first, then everything else, newest first: the viewport's order.
-/// With focus (⇧⌘A): ↑↓ or j/k pick an ask, 1–9 answer it, o opens its evidence, Esc goes back to the terminal.
+/// With focus (⇧⌘A): ↑↓ or j/k pick an ask, 1–9 answer it, x dismisses it, o opens its evidence, Esc goes back to the terminal.
 struct FeedView: View {
+    @Environment(\.theme) private var theme
     let store: Store
     var focused: FocusState<Bool>.Binding
     let exit: () -> Void
@@ -13,11 +14,23 @@ struct FeedView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 8, pinnedViews: [.sectionHeaders]) {
-                    if !store.needsYou.isEmpty {
+                    if !store.urgent.isEmpty {
                         Section {
-                            ForEach(store.needsYou) { card($0, urgent: true) }
+                            ForEach(store.urgent) { card($0, urgent: true) }
                         } header: {
-                            PanelTitle(text: "NEEDS YOU")
+                            HStack(spacing: 0) {
+                                PanelTitle(text: "NEEDS YOU")
+                                if failures.count > 1 {
+                                    Button("Dismiss \(failures.count) failed runs") {
+                                        for report in failures { store.dismiss(report.address) }
+                                    }
+                                    .buttonStyle(.plain)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.dim)
+                                    .padding(.trailing, 14)
+                                }
+                            }
+                            .background(theme.background)
                         }
                     }
                     Section {
@@ -46,6 +59,8 @@ struct FeedView: View {
         .onKeyPress { press in handle(press) }
     }
 
+    private var failures: [Report] { store.urgent.filter(\.isFailure) }
+
     private func card(_ report: Report, urgent: Bool) -> some View {
         ReportCard(report: report, urgent: urgent, selected: selected, store: store)
     }
@@ -56,6 +71,8 @@ struct FeedView: View {
         case (.downArrow, _), (_, "j"): move(1)
         case (.upArrow, _), (_, "k"): move(-1)
         case (_, "o"): openEvidence()
+        case (_, "x"):
+            if let ask = store.openAsks.first(where: { $0.id == selected })?.ask { close(ask) { store.dismiss(ask.address) } }
         default:
             guard let digit = Int(press.characters), (1...9).contains(digit) else { return .ignored }
             answer(option: digit - 1)
@@ -77,12 +94,16 @@ struct FeedView: View {
     }
 
     private func answer(option: Int) {
+        guard let ask = store.openAsks.first(where: { $0.id == selected })?.ask,
+              ask.options.indices.contains(option) else { return }
+        close(ask) { store.answer(ask.address, with: ask.options[option]) }
+    }
+
+    /// Then the next ask, so a run of asks is gone through without leaving the keys.
+    private func close(_ ask: Ask, by action: () -> Void) {
         let open = store.openAsks
-        guard let index = open.firstIndex(where: { $0.id == selected }) else { return }
-        let ask = open[index].ask
-        guard ask.options.indices.contains(option) else { return }
-        store.answer(ask.address, with: ask.options[option])
-        // The next ask, so a run of asks is answered without leaving the keys.
+        guard let index = open.firstIndex(where: { $0.id == ask.address }) else { return }
+        action()
         let rest = open.filter { $0.id != ask.address }
         store.selectedAsk = rest.isEmpty ? nil : rest[min(index, rest.count - 1)].id
     }
@@ -104,6 +125,9 @@ struct ReportCard: View {
                 Text([report.source, detail].compactMap { $0 }.joined(separator: " · "))
                 Spacer(minLength: 0)
                 Text(shortTime(report.date)).foregroundStyle(.dim)
+                if urgent, report.isFailure {
+                    CloseButton(label: "Dismiss", size: 18) { store.dismiss(report.address) }
+                }
             }
             .font(.system(size: 11))
             .foregroundStyle(.dim)
@@ -111,6 +135,9 @@ struct ReportCard: View {
             Text(report.headline)
                 .font(.system(size: 13))
                 .lineLimit(3)
+            if let error = store.failed[report.address] {
+                Text(error).font(.system(size: 11)).foregroundStyle(theme.failed)
+            }
 
             ForEach(report.asks) { ask in
                 AskLine(ask: ask, selected: ask.address == selected, store: store).id(ask.address)

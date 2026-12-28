@@ -57,3 +57,12 @@ Recorded 2026-11-10 from the design session. Each line is a decision the owner m
 - The terminal is the full libghostty (GhosttyKit), pinned to one Ghostty commit and wrapped in one Swift file.
 - The app talks to `colonyd` only through the ADE socket (F093).
 - The primary goal for the app is that it feels fluid. See `docs/app-design.md`.
+
+## 2026-12-28: dismissing asks and cards
+
+The owner asked to be able to dismiss them. How it works, below, was chosen while building it and is open to change.
+
+- Anything that waits on a person can be dismissed, whatever became of the agent that asked. A dismissal is its own event, never an answer.
+- A parked run whose asks are all dismissed ends without a model call, and the agent's next run is told which questions were dismissed. If it got an answer to another ask it goes on, and is told which one was dismissed.
+- A dismissed question about factory work leaves the list of what needs you. The work stays at its gate on the board and still takes an answer there. Drop is what ends the work.
+- A failed run needs you until you dismiss it.

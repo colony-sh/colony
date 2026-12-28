@@ -50,6 +50,8 @@ struct WorkItem: Decodable, Sendable, Identifiable {
     let active: String?
     /// The question it waits on you with.
     let ask: OpenQuestion?
+    /// When you put that question aside, Unix ms. The work still waits at it.
+    let dismissed: Int64?
     let hasPlan: Bool
     let hasDiff: Bool
     /// Nil from a daemon that does not send it, or before the planner is done.
@@ -246,6 +248,8 @@ struct Report: Decodable, Sendable, Identifiable {
     /// Every report about one piece of work has the work's address, so the time tells them apart.
     var id: String { "\(address)@\(at)" }
     var date: Date { Date(timeIntervalSince1970: Double(at) / 1000) }
+    /// It needs you only to have seen it: a run that did not finish.
+    var isFailure: Bool { status == "blocked" && !asks.contains(where: \.isOpen) }
     var isWork: Bool { address.contains("/data/work/") }
     /// "lead-miner · run 3", or "factory · work 3" for a report about work on the line.
     var source: String { "\(agent) · \(isWork ? "work" : "run") \(run)" }
@@ -259,6 +263,10 @@ struct Ask: Decodable, Sendable, Identifiable {
     let note: Bool
     let answer: String?
     let by: String?
+    /// Put aside without an answer. Nil from a daemon that cannot.
+    let dismissed: Bool?
+
+    var isOpen: Bool { answer == nil && dismissed != true }
 
     var id: String { address }
 }
