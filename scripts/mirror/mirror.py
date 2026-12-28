@@ -64,7 +64,9 @@ SECRET = re.compile(r"""
     | \b(?:AKIA|ASIA)[A-Z0-9]{16}\b
     | \beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}[A-Za-z0-9_.-]*
     | (?<=://)[^/\s:@]*:[^/\s@]+(?=@)
-    | (?i:\b[a-z0-9_-]*(?:password|passwd|secret|token|api[-_]?key)["']?\s*[=:]\s*)\S{6,}
+    | (?i:\b[a-z0-9_-]*(?:password|passwd|passphrase|secret|token|credential|authorization
+        |(?:api|access|private)[-_]?key)[a-z0-9_-]*["']?\s*[=:]\s*(?:(?:bearer|basic)\s+)?)
+      (?:"[^"]*"|'[^']*'|\S{6,})
     | (?i:\bbearer\s+)[A-Za-z0-9._~+/=-]{16,}
 """, re.VERBOSE | re.DOTALL)
 
@@ -72,7 +74,7 @@ SECRET = re.compile(r"""
 def one_line(text, limit: int) -> str:
     """Text from outside, as one quoted line: no line breaks, no control characters, and
     nothing shaped like a password or key."""
-    text = SECRET.sub("[secret]", str(text or ""))
+    text = SECRET.sub("[secret]", str(text or "")[:4000])  # far past any limit; keeps the search quick
     text = re.sub(r"\s+", " ", "".join(c if c.isprintable() else " " for c in text))
     text = text.strip()
     return json.dumps(text if len(text) <= limit else text[:limit - 1] + "…", ensure_ascii=False)

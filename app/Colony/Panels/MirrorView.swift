@@ -28,7 +28,10 @@ struct MirrorPanel: View {
                 Button("Sites and digest…") { mirror.showSetup = true }
                 if isOn {
                     Button("Run now") { Task { await mirror.runNow() } }.disabled(agent.state != "sleeping")
-                    Spacer(minLength: 0)
+                }
+                Spacer(minLength: 0)
+                // Also when only half of it is on, so it can always be stopped.
+                if mirror.scheduled || (agent.state != "paused" && !agent.isRetired) {
                     Button("Turn off") { Task { await mirror.turnOff() } }
                 }
             }

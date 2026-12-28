@@ -211,6 +211,8 @@ class Work(Home):
     def test_secrets_are_blanked(self):
         for text in ("use sk-ant-" + "a1" * 12, "ghp_" + "b2" * 12, "AKIA" + "C3" * 8, "DB_PASSWORD=hunter2hunter2",
                      "postgres://me:hunter2hunter2@db", "Authorization: Bearer " + "d4" * 12, 'api_key: "e5e5e5e5e5"',
+                     "AWS_SECRET_ACCESS_KEY=hunter2hunter2", "SECRET_KEY: hunter2hunter2", "token: Bearer hunter2hunter2",
+                     "passphrase = 'correct hunter2 staple'", "Authorization: Basic hunter2hunter2",
                      "-----BEGIN OPENSSH PRIVATE KEY-----\nhunter2hunter2"):
             got = mirror.one_line("before " + text, 300)
             self.assertIn("[secret]", got)

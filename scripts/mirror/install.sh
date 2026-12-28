@@ -10,9 +10,19 @@ plist="$HOME/Library/LaunchAgents/sh.colony.mirror.plist"
 state() { "$colony" -c 'agent list' | awk '$1 == "mirror" { print $2 }'; }
 
 if [ "${1:-}" = --off ]; then
-    [ -n "${MIRROR_NO_LAUNCHD:-}" ] || launchctl bootout "gui/$(id -u)/sh.colony.mirror" 2>/dev/null || true
+    if [ -z "${MIRROR_NO_LAUNCHD:-}" ]; then
+        launchctl bootout "gui/$(id -u)/sh.colony.mirror" 2>/dev/null || true
+        for _ in 1 2 3 4 5; do
+            launchctl print "gui/$(id -u)/sh.colony.mirror" >/dev/null 2>&1 || break
+            sleep 1
+        done
+        ! launchctl print "gui/$(id -u)/sh.colony.mirror" >/dev/null 2>&1 ||
+            { echo "The morning job would not stop, so the mirror is still on."; exit 1; }
+    fi
+    now="$(state)" || { echo "Colony did not answer, so its agent is not paused. Try again."; exit 1; }
+    case "$now" in ""|paused|retired) ;; *) "$colony" -c 'agent pause mirror' ;; esac
+    # Last, so a failure above still shows as on.
     rm -f "$plist"
-    case "$(state)" in sleeping|running|parked) "$colony" -c 'agent pause mirror' ;; esac
     echo "The mirror is off. What it kept is still in $root"
     exit 0
 fi
@@ -22,7 +32,8 @@ grep -qE '^\s*\[\s*[xX]\s*\]' "$root/sites.txt" 2>/dev/null ||
 [ -f "$root/digest/reading.md" ] || { echo "Write the first digest: $here/mirror.py digest"; exit 1; }
 [ "${1:-}" = --i-read-the-digest ] ||
     { echo "Read the files in $root/digest: a model will see them. Then: $0 --i-read-the-digest"; exit 1; }
-"$colony" -c 'agent help' | grep -q -- --private ||
+# Not grep -q: it stops reading at once, and a tool still writing then counts as failed.
+"$colony" -c 'agent help' | grep -- --private >/dev/null ||
     { echo "$colony has no private runs, so what the mirror reads would stay in the log. Update it first."; exit 1; }
 
 # An agent already named mirror must be the private one: no log, no hosts, only the digest.
