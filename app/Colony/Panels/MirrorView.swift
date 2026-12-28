@@ -2,6 +2,7 @@ import SwiftUI
 
 /// The mirror in its workstream: on or off, what it has locked, and how it scores.
 struct MirrorPanel: View {
+    @Environment(\.theme) private var theme
     let agent: Agent
     let mirror: Mirror
     let isOn: Bool
@@ -9,7 +10,7 @@ struct MirrorPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
-                Circle().fill(isOn ? .green : .gray).frame(width: 7, height: 7)
+                Circle().fill(isOn ? theme.running : theme.idle).frame(width: 7, height: 7)
                 Text(isOn ? "On · guesses every morning at 06:50" : "Off")
             }
             .font(.system(size: 12))
@@ -17,12 +18,12 @@ struct MirrorPanel: View {
                 Text("\(locked.answers) \(locked.answers == 1 ? "answer" : "answers")\(locked.project ? " and the day's project" : "") locked, \(shortTime(Date(timeIntervalSince1970: locked.at)))")
                     .font(.system(size: 12))
                 Text("You see a guess only after you have decided, so it cannot sway you.")
-                    .font(.system(size: 11)).foregroundStyle(.secondary)
+                    .font(.system(size: 11)).foregroundStyle(.dim)
             }
             score
-            if let problem = mirror.score?.problem { note(problem, .red) }
+            if let problem = mirror.score?.problem { note(problem, theme.failed) }
             if let unread = mirror.score?.unread, !unread.isEmpty {
-                note("Not read: \(unread.joined(separator: ", ")). macOS may be blocking it.", .orange)
+                note("Not read: \(unread.joined(separator: ", ")). macOS may be blocking it.", theme.needsYou)
             }
             HStack(spacing: 6) {
                 Button("Sites and digest…") { mirror.showSetup = true }
@@ -41,26 +42,26 @@ struct MirrorPanel: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.white.opacity(0.04), in: .rect(cornerRadius: 8))
+        .background(theme.fill(0.04), in: .rect(cornerRadius: 8))
         .padding(.horizontal, 10)
         // A run that ends has locked new guesses, and may have graded old ones.
         .task(id: "\(agent.runs) \(agent.state)") { if agent.state != "running" { await mirror.grade() } }
     }
 
     @ViewBuilder private var score: some View {
-        Text("SCORE").font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
+        Text("SCORE").font(.system(size: 10, weight: .semibold)).foregroundStyle(.dim)
         if let score = mirror.score, !score.kinds.isEmpty {
             Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 4) {
                 GridRow {
                     Text("Kind"); Text("Mirror"); Text("Usual")
                         .help("What you would score by always guessing the most common answer")
                 }
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.dim)
                 ForEach(score.kinds, id: \.kind) { kind in
                     GridRow {
                         Text(kind.kind).lineLimit(2)
-                        Text("\(kind.right) of \(kind.of)").foregroundStyle(kind.right > kind.usual ? .green : .primary)
-                        Text("\(kind.usual) of \(kind.of)").foregroundStyle(.secondary)
+                        Text("\(kind.right) of \(kind.of)").foregroundStyle(kind.right > kind.usual ? theme.running : theme.ink)
+                        Text("\(kind.usual) of \(kind.of)").foregroundStyle(.dim)
                     }
                 }
             }
@@ -68,7 +69,7 @@ struct MirrorPanel: View {
             if !score.misses.isEmpty {
                 DisclosureGroup("Misses (\(score.misses.count))") {
                     ForEach(Array(score.misses.enumerated()), id: \.offset) { _, miss in
-                        Text(miss).foregroundStyle(.secondary).textSelection(.enabled)
+                        Text(miss).foregroundStyle(.dim).textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
@@ -76,7 +77,7 @@ struct MirrorPanel: View {
             }
         } else {
             Text("Nothing to score yet. Answers count once you give yours, projects the next day.")
-                .font(.system(size: 11)).foregroundStyle(.secondary)
+                .font(.system(size: 11)).foregroundStyle(.dim)
         }
     }
 
@@ -87,23 +88,25 @@ struct MirrorPanel: View {
 
 /// What the mirror's script is doing, or why it stopped.
 private struct MirrorStatus: View {
+    @Environment(\.theme) private var theme
     let mirror: Mirror
 
     var body: some View {
         if let busy = mirror.busy {
             HStack(spacing: 6) {
                 ProgressView().controlSize(.mini)
-                Text(busy).foregroundStyle(.secondary)
+                Text(busy).foregroundStyle(.dim)
             }
             .font(.system(size: 11))
         } else if let error = mirror.error {
-            Text(error).font(.system(size: 11)).foregroundStyle(.red).textSelection(.enabled)
+            Text(error).font(.system(size: 11)).foregroundStyle(theme.failed).textSelection(.enabled)
         }
     }
 }
 
 /// Tick the sites the mirror may see, read exactly what it will see, then turn it on.
 struct MirrorSetup: View {
+    @Environment(\.theme) private var theme
     let mirror: Mirror
     /// The agent is running mornings already, so there is nothing to turn on.
     let isOn: Bool
@@ -143,7 +146,7 @@ struct MirrorSetup: View {
     private var sites: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("\(mirror.sites.count(where: \.on)) of \(mirror.sites.count) sites ticked").foregroundStyle(.secondary)
+                Text("\(mirror.sites.count(where: \.on)) of \(mirror.sites.count) sites ticked").foregroundStyle(.dim)
                 Spacer()
                 Button("Refresh") { Task { await mirror.listSites() } }
                     .controlSize(.small).disabled(mirror.busy != nil)
@@ -155,10 +158,13 @@ struct MirrorSetup: View {
                     HStack {
                         Text(site.host).lineLimit(1).truncationMode(.middle)
                         Spacer(minLength: 4)
-                        Text("\(site.visits)").foregroundStyle(.tertiary)
+                        Text("\(site.visits)").foregroundStyle(.dim)
                     }
                 }
+                .listRowBackground(Color.clear)
             }
+            .scrollContentBackground(.hidden)
+            .background(theme.fill(0.04), in: .rect(cornerRadius: 6))
             HStack {
                 Button("Tick shown") { mirror.tick(Set(shown.map(\.host)), true) }
                 Button("Untick shown") { mirror.tick(Set(shown.map(\.host)), false) }
@@ -186,7 +192,7 @@ struct MirrorSetup: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(8)
                 }
-                .background(.white.opacity(0.04), in: .rect(cornerRadius: 6))
+                .background(theme.fill(0.04), in: .rect(cornerRadius: 6))
             } else {
                 ContentUnavailableView {
                     Label("No digest for these sites yet", systemImage: "doc.text")
@@ -197,7 +203,7 @@ struct MirrorSetup: View {
                 }
             }
             Text("The last 14 days. These four files are all the mirror reads, and it sees them only when it is on.")
-                .font(.system(size: 11)).foregroundStyle(.secondary)
+                .font(.system(size: 11)).foregroundStyle(.dim)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

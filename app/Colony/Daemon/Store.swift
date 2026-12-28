@@ -17,10 +17,26 @@ final class Store {
         case down(String)
     }
 
+    /// The full-size views the header switches between.
+    enum Screen: String, CaseIterable {
+        case coordinator = "Coordinator", board = "Board", terminal = "Terminal"
+    }
+
     var link: Link = .connecting
+    var screen: Screen = .terminal
+    /// Bumped to give the terminal keyboard focus.
+    var focusTerminalRequest = 0
     var agents: [Agent] = []
     /// The factory line. Nil from a daemon older than the `work` method.
     var work: [WorkItem]?
+    /// The conversation with the coordinator. Nil from a daemon without one.
+    var chat: Chat?
+    /// Beside the conversation.
+    var dashboard: Dashboard?
+    /// Messages whose actions you answered, until the daemon says what came of it.
+    private(set) var deciding: Set<Int64> = []
+    /// Why the coordinator was not told.
+    var chatError: String?
     /// Reports with an unanswered ask or note.
     var needsYou: [Report] = []
     /// Every other report, newest first.
@@ -39,8 +55,10 @@ final class Store {
     var opened: Opened?
     /// The agent whose workstream the right column shows, by name; nil shows the feed.
     var selectedAgent: String?
-    /// The work the right column shows, by number. Never set together with `selectedAgent`.
+    /// The work the board shows in detail, by number.
     var selectedWork: Int?
+    /// Dropped on the board, and not yet sent: see `drop`.
+    private(set) var dropping: WorkItem?
     /// The selected agent's events, oldest first.
     var agentEvents: [AgentEvent] = []
     /// Why the last control (pause, run now, a message...) was refused.
@@ -55,6 +73,7 @@ final class Store {
     private let path: String
     private var client: ADEClient?
     private var seenAsks: Set<String>?
+    private var dropTimer: Task<Void, Never>?
 
     init(path: String = ADEClient.defaultPath) {
         self.path = path
@@ -122,14 +141,95 @@ final class Store {
         }
     }
 
+    /// The screens this daemon has something for.
+    var screens: [Screen] {
+        Screen.allCases.filter { $0 == .terminal || (work != nil && ($0 == .board || chat != nil)) }
+    }
+
+    /// Says something to the coordinator. True when the daemon took it.
+    @discardableResult
+    func say(_ text: String) async -> Bool { await send("say", ["text": text]) }
+
+    /// Answers what a message proposes. On yes, the daemon does all of it now.
+    func decide(_ message: Chat.Message, yes: Bool) {
+        deciding.insert(message.id)
+        Task {
+            await send("decide", ["message": message.id, "yes": yes])
+            deciding.remove(message.id)
+        }
+    }
+
+    /// Ends a direction, or keeps or removes a dashboard. The daemon's event brings it back.
+    func tell(_ method: String, _ params: [String: any Sendable]) {
+        Task { await send(method, params) }
+    }
+
+    private func send(_ method: String, _ params: [String: any Sendable]) async -> Bool {
+        do {
+            guard let client else { throw ADEClient.Failure.connect("colonyd is not connected") }
+            _ = try await client.raw(method, params: params)
+            chatError = nil
+            return true
+        } catch {
+            chatError = String(describing: error)
+            return false
+        }
+    }
+
+    func isKept(_ dashboard: Dashboard) -> Bool { chat?.dashboards.contains(dashboard) == true }
+
+    /// Counts a dashboard's figures, over one repository or all.
+    func figures(_ dashboard: Dashboard, repo: String?) async throws -> Figures {
+        guard let client else { throw ADEClient.Failure.connect("colonyd is not connected") }
+        var params: [String: any Sendable] = ["queries": dashboard.blocks.map(\.sql)]
+        if let repo { params["repo"] = repo }
+        return try await client.request("query", params: params, as: Figures.self)
+    }
+
+    func show(_ screen: Screen) {
+        self.screen = screen
+        if screen == .terminal { focusTerminalRequest += 1 }
+    }
+
     func select(work id: Int?) {
-        select(agent: nil)
         selectedWork = id
+        if id != nil { screen = .board }
+    }
+
+    /// The factory line less what you dropped.
+    var board: [WorkItem] {
+        (work ?? []).filter { item in
+            item.id != dropping?.id && item.ask.flatMap { pending[$0.address] } != "drop"
+        }
+    }
+
+    /// Takes the work off the board now and tells the daemon after `delay`, since the daemon
+    /// cannot take a drop back. If the app quits before that, nothing was dropped.
+    func drop(_ item: WorkItem, after delay: Duration = .seconds(5)) {
+        sendDrop()
+        dropping = item
+        if selectedWork == item.id { selectedWork = nil }
+        dropTimer = Task {
+            try? await Task.sleep(for: delay)
+            if !Task.isCancelled { sendDrop() }
+        }
+    }
+
+    func undoDrop() {
+        dropTimer?.cancel()
+        dropping = nil
+    }
+
+    private func sendDrop() {
+        dropTimer?.cancel()
+        guard let ask = dropping?.ask else { return }
+        dropping = nil
+        answer(ask.address, with: "drop")
     }
 
     /// Nil goes back to the feed.
     func select(agent name: String?) {
-        selectedWork = nil
+        if name != nil { screen = .terminal }
         guard name != selectedAgent else { return }
         controlError = nil
         selectedAgent = name
@@ -148,20 +248,23 @@ final class Store {
 
     /// Resolves an address through the daemon. Parsing runs off the main thread, so a large
     /// output never costs a frame.
-    func open(_ address: String) {
+    func resolve(_ address: String) async -> Opened {
         guard let client else {
-            opened = Opened(address: address, lines: [], error: "colonyd is not connected")
-            return
+            return Opened(address: address, lines: [], error: "colonyd is not connected")
         }
-        Task {
-            do {
-                let reply = try await client.raw("open", params: ["address": address])
-                let lines = try await Task.detached { try Opened.lines(from: reply) }.value
-                opened = Opened(address: address, lines: lines, error: nil)
-            } catch {
-                opened = Opened(address: address, lines: [], error: String(describing: error))
-            }
+        do {
+            let reply = try await client.raw("open", params: ["address": address])
+            let lines = try await Task.detached { try Opened.lines(from: reply) }.value
+            return Opened(address: address, lines: lines, error: nil)
+        } catch {
+            return Opened(address: address, lines: [], error: String(describing: error))
         }
+    }
+
+    /// Shows an address under the terminal.
+    func open(_ address: String) {
+        screen = .terminal
+        Task { opened = await resolve(address) }
     }
 
     /// Follows the daemon; on any failure, keeps the last state on screen and retries every 2 s.
@@ -199,23 +302,24 @@ final class Store {
         for await _ in changes {
             async let agents = requests.request("agents", as: [Agent].self)
             async let feed = requests.request("feed", as: Feed.self)
-            async let work = Self.work(requests)
-            show(agents: try await agents, feed: try await feed, work: try await work)
+            async let work = Self.known("work", requests, as: [WorkItem].self)
+            async let chat = Self.known("chat", requests, as: Chat.self)
+            show(agents: try await agents, feed: try await feed, work: try await work, chat: try await chat)
             await loadAgentEvents()
         }
         throw ADEClient.Failure.closed
     }
 
     /// Nil when the daemon does not know the method.
-    private static func work(_ client: ADEClient) async throws -> [WorkItem]? {
+    private static func known<T: Decodable & Sendable>(_ method: String, _ client: ADEClient, as: T.Type) async throws -> T? {
         do {
-            return try await client.request("work", as: [WorkItem].self)
+            return try await client.request(method, as: T.self)
         } catch ADEClient.Failure.daemon(let why) where why.contains("unknown method") {
             return nil
         }
     }
 
-    private func show(agents: [Agent], feed: Feed, work: [WorkItem]?) {
+    private func show(agents: [Agent], feed: Feed, work: [WorkItem]?, chat: Chat?) {
         let first = self.agents.isEmpty && self.feed.isEmpty && needsYou.isEmpty
         let urgent = Set(feed.needsYou.map(\.id))
         let before = Set(openAsks.map(\.id))
@@ -223,6 +327,10 @@ final class Store {
         withAnimation(first ? nil : .snappy(duration: 0.15)) {
             self.agents = agents.sorted { ($0.isRetired ? 1 : 0, $0.name) < ($1.isRetired ? 1 : 0, $1.name) }
             self.work = work
+            // A new dashboard opens by itself; one from before the app started does not.
+            if let last = self.chat?.messages.last?.id,
+               let new = chat?.messages.last(where: { $0.id > last && $0.dashboard != nil })?.dashboard { dashboard = new }
+            self.chat = chat
             needsYou = feed.needsYou
             self.feed = feed.feed.filter { !urgent.contains($0.id) }
             pending = pending.filter { !answered.contains($0.key) }

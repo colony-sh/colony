@@ -2,6 +2,7 @@ import SwiftUI
 
 /// One ask or proposed note. Click an option, or press its number when the ask is selected.
 struct AskLine: View {
+    @Environment(\.theme) private var theme
     let ask: Ask
     let selected: Bool
     let store: Store
@@ -15,11 +16,11 @@ struct AskLine: View {
             if let answer = ask.answer {
                 Text("✓ \(answer)\(ask.by.map { " · \($0)" } ?? "")")
                     .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.dim)
             } else if let sent = store.pending[ask.address] {
                 Text("✓ \(sent) · sending")
                     .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.dim)
             } else {
                 if ask.options.isEmpty {
                     TextField("Answer", text: $text)
@@ -33,15 +34,15 @@ struct AskLine: View {
                     }
                 }
                 if let error = store.failed[ask.address] {
-                    Text(error).font(.system(size: 11)).foregroundStyle(.red)
+                    Text(error).font(.system(size: 11)).foregroundStyle(theme.failed)
                 }
             }
         }
         .padding(8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.white.opacity(0.04), in: .rect(cornerRadius: 6))
+        .background(theme.fill(0.04), in: .rect(cornerRadius: 6))
         .overlay {
-            if selected { RoundedRectangle(cornerRadius: 6).stroke(.orange, lineWidth: 1.5) }
+            if selected { RoundedRectangle(cornerRadius: 6).stroke(theme.needsYou, lineWidth: 1.5) }
         }
     }
 
@@ -55,7 +56,7 @@ struct AskLine: View {
                     .fixedSize()
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2)
-                    .background(.orange.opacity(0.2), in: .capsule)
+                    .background(theme.needsYouFill.opacity(0.2), in: .capsule)
                     .contentShape(.capsule)
             }
             .buttonStyle(.plain)

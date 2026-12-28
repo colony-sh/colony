@@ -8,7 +8,7 @@ struct AsksMenu: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if store.openAsks.isEmpty {
-                Text("Nothing is waiting for you.").foregroundStyle(.secondary)
+                Text("Nothing is waiting for you.").foregroundStyle(.dim)
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
@@ -16,7 +16,7 @@ struct AsksMenu: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(item.report.source)
                                 .font(.system(size: 11))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.dim)
                             AskLine(ask: item.ask, selected: false, store: store)
                         }
                     }
@@ -35,14 +35,17 @@ struct AsksMenu: View {
     }
 }
 
+/// Colony's mark, with a filled diamond and the count while asks wait: a diamond is what you decide.
 struct MenuBarLabel: View {
     let waiting: Int
 
     var body: some View {
         if waiting > 0 {
-            Label("\(waiting)", systemImage: "diamond.fill").labelStyle(.titleAndIcon)
+            Label { Text("◆ \(waiting)") } icon: { mark }.labelStyle(.titleAndIcon)
         } else {
-            Image(systemName: "diamond")
+            mark
         }
     }
+
+    private var mark: Image { Image("ColonyTemplate", label: Text("Colony")) }
 }

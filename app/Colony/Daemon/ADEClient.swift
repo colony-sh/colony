@@ -37,13 +37,13 @@ actor ADEClient {
     }
 
     func request<T: Decodable & Sendable>(
-        _ method: String, params: [String: String] = [:], as: T.Type
+        _ method: String, params: [String: any Sendable] = [:], as: T.Type
     ) async throws -> T {
         try decoder.decode(Reply<T>.self, from: try await raw(method, params: params)).result
     }
 
     /// The whole reply line, for results with no fixed shape (`open`).
-    func raw(_ method: String, params: [String: String] = [:]) async throws -> Data {
+    func raw(_ method: String, params: [String: any Sendable] = [:]) async throws -> Data {
         startReading()
         let id = newID()
         let line = try encode(id: id, method: method, params: params)

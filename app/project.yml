@@ -23,6 +23,8 @@ targets:
     dependencies:
       - package: GhosttyKit
         product: GhosttyTerminal
+      - package: GhosttyKit
+        product: GhosttyTheme
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: sh.colony.ade

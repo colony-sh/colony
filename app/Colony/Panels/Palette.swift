@@ -3,6 +3,7 @@ import SwiftUI
 /// ⌘K: go to an agent, a piece of work, an ask, a piece of evidence, or any colony:// address you type.
 /// ↑↓ pick, Return runs, Esc closes.
 struct Palette: View {
+    @Environment(\.theme) private var theme
     let store: Store
     let close: () -> Void
     /// Select this ask and move keyboard focus to the asks.
@@ -64,12 +65,12 @@ struct Palette: View {
                             HStack {
                                 Text(item.title).lineLimit(1)
                                 Spacer(minLength: 8)
-                                Text(item.detail).foregroundStyle(.secondary)
+                                Text(item.detail).foregroundStyle(.dim)
                             }
                             .font(.system(size: 13))
                             .padding(.horizontal, 12)
                             .padding(.vertical, 6)
-                            .background(position == index ? Color.accentColor.opacity(0.25) : .clear)
+                            .background(position == index ? theme.accent.opacity(0.25) : .clear)
                             .contentShape(.rect)
                             .onTapGesture {
                                 index = position
@@ -85,7 +86,7 @@ struct Palette: View {
         }
         .frame(width: 560)
         .background(.regularMaterial, in: .rect(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.1)))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(theme.fill(0.1)))
         .shadow(radius: 24)
         .onAppear { fieldFocused = true }
         .onKeyPress(.escape) { close(); return .handled }

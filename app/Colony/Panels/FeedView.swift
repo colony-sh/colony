@@ -89,6 +89,7 @@ struct FeedView: View {
 }
 
 struct ReportCard: View {
+    @Environment(\.theme) private var theme
     let report: Report
     let urgent: Bool
     let selected: String?
@@ -99,13 +100,13 @@ struct ReportCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                Circle().fill(stateColor(report.status)).frame(width: 7, height: 7)
+                StateDot(state: report.status)
                 Text([report.source, detail].compactMap { $0 }.joined(separator: " · "))
                 Spacer(minLength: 0)
-                Text(shortTime(report.date)).foregroundStyle(.tertiary)
+                Text(shortTime(report.date)).foregroundStyle(.dim)
             }
             .font(.system(size: 11))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.dim)
 
             Text(report.headline)
                 .font(.system(size: 13))
@@ -121,16 +122,16 @@ struct ReportCard: View {
                         Button(evidenceLabel(address)) { store.open(address) }
                             .buttonStyle(.plain)
                             .font(.system(size: 11, design: .monospaced))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.dim)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
-                            .background(.white.opacity(0.06), in: .rect(cornerRadius: 4))
+                            .background(theme.fill(0.06), in: .rect(cornerRadius: 4))
                     }
                 }
             }
         }
         .padding(10)
-        .background(.white.opacity(urgent ? 0.08 : 0.04), in: .rect(cornerRadius: 8))
+        .background(theme.fill(urgent ? 0.08 : 0.04), in: .rect(cornerRadius: 8))
         .padding(.horizontal, 10)
     }
 }
