@@ -147,3 +147,17 @@ final class Mirror {
         }.joined(separator: "\n")
     }
 }
+
+extension Store {
+    private var mirrorAgent: Agent? { agents.first { $0.name == "mirror" } }
+    /// Its morning job is installed and its agent takes the beat.
+    var mirrorIsOn: Bool {
+        guard mirror.scheduled, let agent = mirrorAgent else { return false }
+        return agent.state != "paused" && !agent.isRetired
+    }
+
+    /// Its workstream, or how to set it up when it was never on.
+    func showMirror() {
+        if let agent = mirrorAgent { select(agent: agent.name) } else { mirror.showSetup = true }
+    }
+}
