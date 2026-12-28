@@ -33,6 +33,54 @@ struct Agent: Decodable, Sendable, Identifiable {
     }
 }
 
+/// A piece of work on the factory line.
+struct WorkItem: Decodable, Sendable, Identifiable {
+    let id: Int
+    let address: String
+    let title: String
+    let brief: String
+    let repo: String
+    let base: String
+    /// Where the scout found it, such as issue#12. Nil: a person filed it.
+    let source: String?
+    let branch: String
+    /// staged, plan, plan_gate, build, verify, merge_gate, merge, stuck, merged or dropped.
+    let state: String
+    /// The station on it now, by agent name.
+    let active: String?
+    /// The question it waits on you with.
+    let ask: OpenQuestion?
+    let hasPlan: Bool
+    let hasDiff: Bool
+    let history: [Step]
+
+    var isFinished: Bool { state == "merged" || state == "dropped" }
+    /// "plan gate · you", "build · factory-builder", "verify".
+    var detail: String {
+        let with = ask != nil ? "you" : active
+        return [state.replacingOccurrences(of: "_", with: " "), with].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    struct OpenQuestion: Decodable, Sendable { let address: String }
+
+    struct Step: Decodable, Sendable {
+        let at: Int64
+        let state: String
+        let why: String
+    }
+
+    /// The board's order: what waits on you, then what a station is on, then the rest, newest
+    /// first in each; then the `finished` newest that are merged or dropped.
+    static func board(_ work: [WorkItem], finished: Int = 5) -> [WorkItem] {
+        let newest = work.sorted { $0.id > $1.id }
+        let open = newest.filter { !$0.isFinished }
+        return open.filter { $0.ask != nil }
+            + open.filter { $0.ask == nil && $0.active != nil }
+            + open.filter { $0.ask == nil && $0.active == nil }
+            + newest.filter(\.isFinished).prefix(finished)
+    }
+}
+
 /// One event about an agent, from `open` on its address. The daemon sends no data with these.
 struct AgentEvent: Decodable, Sendable {
     let seq: Int64
@@ -115,8 +163,12 @@ struct Report: Decodable, Sendable, Identifiable {
     let evidence: [String]
     let asks: [Ask]
 
-    var id: String { address }
+    /// Every report about one piece of work has the work's address, so the time tells them apart.
+    var id: String { "\(address)@\(at)" }
     var date: Date { Date(timeIntervalSince1970: Double(at) / 1000) }
+    var isWork: Bool { address.contains("/data/work/") }
+    /// "lead-miner · run 3", or "factory · work 3" for a report about work on the line.
+    var source: String { "\(agent) · \(isWork ? "work" : "run") \(run)" }
 }
 
 struct Ask: Decodable, Sendable, Identifiable {

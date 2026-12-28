@@ -14,7 +14,7 @@ struct AsksMenu: View {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(store.openAsks) { item in
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("\(item.report.agent) · run \(item.report.run)")
+                            Text(item.report.source)
                                 .font(.system(size: 11))
                                 .foregroundStyle(.secondary)
                             AskLine(ask: item.ask, selected: false, store: store)

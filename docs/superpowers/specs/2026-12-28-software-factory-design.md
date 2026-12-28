@@ -1,10 +1,10 @@
 # Software factory in Colony: design
 
-Written 2026-12-28. Status: proposed, and being built on branches so there is something to look at.
+Written 2026-12-28. Status: built on branches (`colony/f097-factory` in `colony-shell`, `claude/project-thread-3sycwr` here), not merged, and not yet run on a real model.
 
 ## Intent
 
-You file a piece of work against a repository. Named agents plan it, build it and verify it. You decide twice: whether the plan is right, and whether the result merges. Everything in between is decided from evidence, not from an agent's account of its own work.
+You file a piece of work against a repository, or a scout finds it and stages it for you. Named agents plan it, build it and verify it. You decide twice: whether the plan is right, and whether the result merges. Everything in between is decided from evidence, not from an agent's account of its own work.
 
 `decisions.md` already says "Colony is both a software factory and an app platform", and `schema.md` says "the software factory is one shape". This is the first version of that shape, on the parts of Colony that exist today.
 
@@ -46,7 +46,7 @@ Two things most of them share and Colony did not have: the work item as a record
 - Packaging, payment links and shipping. The first factory has those stations, and it keeps working for that. They can follow as more stations here.
 - A floor shared between machines. The first factory does this through a git remote.
 - Editing the line as data. The stations are built in; `Shape` arrives with the platform stage.
-- Pulling work from GitHub or Linear, and opening pull requests. The merge is local.
+- Writing to GitHub: no pull requests, no comments, no closed issues. The scout only reads it, and the merge is local.
 
 ## Anti-goals
 
@@ -62,8 +62,10 @@ Two things most of them share and Colony did not have: the work item as a record
 ## The line
 
 ```
- factory new
-     │
+ factory watch ── scout ──▶ [ staged ]   start · revise · drop
+                                │
+ factory new ───────────────────┤
+     ┌──────────────────────────┘
    plan ──── planner writes a spec, checks and holdout scenarios
      │
  [ plan gate ]   approve · revise · drop
@@ -79,6 +81,15 @@ Two things most of them share and Colony did not have: the work item as a record
 ```
 
 An item that uses up its attempts goes to `stuck` and asks: retry, revise or drop. `revise` asks a second question, "What should change?", which takes any text, and sends the item back to the planner with your words, so the spec and the scenarios always match what you last asked for.
+
+### The scout
+
+`factory watch` in a repository has `factory-scout` look through it once a day (`--every 6h` changes that, `factory scout` looks now). It reads three places: open GitHub issues, workflows whose newest finished run on the base branch failed, and TODO and FIXME comments.
+
+- **Staged work waits for you.** Nothing is planned, and nothing more is spent on it, until you answer `start`. At most 5 finds a look, and the scout rests while 10 wait in a repository.
+- **The scout has no GitHub login.** The daemon runs your `gh`, only to read, and hands over the text. An issue can be written by anyone, so its text is quoted and named as information, and the scout's container can reach no host you have not granted.
+- **A find needs a real source**: an issue or run the daemon handed over, or a comment that is in the file. The daemon checks, and leaves out the rest.
+- **Nothing is staged twice**, including what you dropped. A workflow that keeps failing is not staged again while work on it is open.
 
 ### Stations
 
@@ -102,7 +113,7 @@ Each station is a named agent: `factory-planner`, `factory-builder`, `factory-ve
 
 | Event | About | Data |
 | --- | --- | --- |
-| `WorkFiled` | the item | `{title, brief, repo, base, image, grants}` |
+| `WorkFiled` | the item | `{title, brief, repo, base, image, grants, source?}`; with a source it starts at `staged` |
 | `WorkStarted` | the item | `{state, agent}` a station or a step took it |
 | `WorkMoved` | the item | `{from, to, why, failed?, feedback?, commit?, note?, then?}` |
 | `WorkReleased` | the item | `{why}` the daemon stopped mid-step; the attempt does not count |
@@ -110,6 +121,7 @@ Each station is a named agent: `factory-planner`, `factory-builder`, `factory-ve
 | `DiffRecorded` | the item's diff | as for a run |
 | `ReportPosted` | the item | as for a run; a gate is a report with one ask |
 | `AskAnswered` | the ask | as today |
+| `RepoWatched`, `RepoUnwatched`, `ScoutRequested`, `ScoutStarted`, `ScoutEnded` | none | `{repo, …}` |
 
 New addresses: `colony://local/data/work/3`, and under it `/ask/1`, `/plan` and `/diff`. `data/work` follows the `Data(CollectionName, RecordId)` scope in `schema.md`.
 
@@ -120,7 +132,7 @@ An item's state is the fold of its events, as an agent's is. Only the daemon wri
 **`colony-shell`** (feature F097)
 
 - `colony-tuple/address.rs`: the new addresses.
-- `colony-exec/factory/`: the fold, the steps, the builtin, the station charters.
+- `colony-exec/factory/`: the fold, the steps, the scout, the builtin, the station charters.
 - `colony-exec/heartbeat`: run a named agent on a job (a directory and a brief) instead of its checklist.
 - `colony-exec/sandbox.rs`: a job's diff comes from git, so ignored build output stays out of it and binary files stay in.
 - `colony-exec/ade.rs`: `work` lists items, `file` files one. `feed`, `answer` and `open` learn the new addresses.
@@ -128,7 +140,7 @@ An item's state is the fold of its events, as an agent's is. Only the daemon wri
 
 **`colony`** (this repo)
 
-- A `FACTORY` section under the agents: items by state, with a mark on the ones waiting for you. Click one to see its plan, diff and history. A field files new work.
+- A `FACTORY` section under the agents: what waits for you first, then what a station is on, then the rest. Click one to see its question, plan, diff and history. The + files new work. Watching a repository is in the shell only.
 
 ## Known limits
 
@@ -145,3 +157,4 @@ An item's state is the fold of its events, as an agent's is. Only the daemon wri
 3. The builder's prompt never contains a scenario.
 4. Killing the daemon mid-build and starting it again finishes the item.
 5. The app shows the board live and files an item.
+6. The scout stages a find from each of its three places, leaves out one with no real source, and nothing is planned until `start`.

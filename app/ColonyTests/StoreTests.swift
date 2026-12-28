@@ -15,7 +15,7 @@ private let askAddress = "colony://local/agent/a/run/1/ask/1"
             switch method {
             case "subscribe": #"{"id":\#(id),"result":{"subscribed":true,"after":0}}"#
             case "hello": #"{"id":\#(id),"result":{"protocol":1,"pid":1}}"#
-            case "agents": #"{"id":\#(id),"result":[]}"#
+            case "agents", "work": #"{"id":\#(id),"result":[]}"#
             case "feed": #"{"id":\#(id),"result":{"needs_you":[\#(report)],"feed":[]}}"#
             default: { gate.wait(); return #"{"id":\#(id),"error":"no such ask"}"# }()
             }
@@ -46,7 +46,7 @@ private let askAddress = "colony://local/agent/a/run/1/ask/1"
             switch method {
             case "subscribe": #"{"id":\#(id),"result":{"subscribed":true,"after":0}}"#
             case "hello": #"{"id":\#(id),"result":{"protocol":1,"pid":1}}"#
-            case "agents": #"{"id":\#(id),"result":[]}"#
+            case "agents", "work": #"{"id":\#(id),"result":[]}"#
             case "feed": #"{"id":\#(id),"result":{"needs_you":[],"feed":[]}}"#
             case "message": #"{"id":\#(id),"result":{"seq":9}}"#
             default: #"{"id":\#(id),"error":"a is paused"}"#
