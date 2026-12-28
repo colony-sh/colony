@@ -43,7 +43,9 @@ final class Store {
     var feed: [Report] = []
     /// Answers sent and not yet confirmed by an AskAnswered event, by ask address.
     var pending: [String: String] = [:]
-    /// Why an answer failed, by ask address.
+    /// Asks and reports put aside and not yet confirmed by the daemon, by address.
+    private(set) var dismissing: Set<String> = []
+    /// Why an answer or a dismissal failed, by address.
     var failed: [String: String] = [:]
     /// Bumped to move keyboard focus to the asks.
     var focusAsksRequest = 0
@@ -79,11 +81,14 @@ final class Store {
         self.path = path
     }
 
+    /// What needs you, less the reports you just put aside.
+    var urgent: [Report] { needsYou.filter { !dismissing.contains($0.address) } }
+
     /// Unanswered and not already sent, in feed order.
     var openAsks: [OpenAsk] {
         needsYou.flatMap { report in
             report.asks
-                .filter { $0.answer == nil && pending[$0.address] == nil }
+                .filter { $0.isOpen && pending[$0.address] == nil && !dismissing.contains($0.address) }
                 .map { OpenAsk(report: report, ask: $0) }
         }
     }
@@ -104,6 +109,26 @@ final class Store {
             } catch {
                 withAnimation(.snappy(duration: 0.15)) { pending[ask] = nil }
                 failed[ask] = String(describing: error)
+            }
+        }
+    }
+
+    /// Puts an ask aside without answering it, or a report you have seen. The next snapshot
+    /// confirms it; an error puts it back.
+    func dismiss(_ address: String) {
+        guard let client else {
+            failed[address] = "colonyd is not connected"
+            return
+        }
+        failed[address] = nil
+        withAnimation(.snappy(duration: 0.15)) { _ = dismissing.insert(address) }
+        Task {
+            do {
+                _ = try await client.request("dismiss", params: ["address": address], as: Answered.self)
+            } catch {
+                withAnimation(.snappy(duration: 0.15)) { _ = dismissing.remove(address) }
+                let why = String(describing: error)
+                failed[address] = why.contains("unknown method") ? "This colonyd is too old to dismiss things. Update it first." : why
             }
         }
     }
@@ -334,6 +359,7 @@ final class Store {
             needsYou = feed.needsYou
             self.feed = feed.feed.filter { !urgent.contains($0.id) }
             pending = pending.filter { !answered.contains($0.key) }
+            dismissing.formIntersection(feed.needsYou.flatMap { [$0.address] + $0.asks.filter(\.isOpen).map(\.address) })
         }
         let open = openAsks
         let now = Set(open.map(\.id))

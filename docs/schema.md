@@ -350,6 +350,8 @@ pub enum EventKind {
     AgentStateChanged { name: AgentName, from: AgentState, to: AgentState },
     ReportPosted      { agent: AgentName, run: RunId, status: ReportStatus, view: ViewName },
     AskAnswered       { agent: AgentName, run: RunId, ask: AskId, by: ActorId },
+    AskDismissed      { agent: AgentName, run: RunId, ask: AskId, by: ActorId },  // no answer: neither yes nor no
+    ReportDismissed   { agent: AgentName, run: RunId, by: ActorId },              // seen; it needs nothing more
 
     // data, shapes, packages
     RecordChanged     { collection: CollectionName, id: RecordId, from: Option<Version>, to: Option<Version> },
@@ -504,7 +506,7 @@ pub struct Note {
 
 ## Reports
 
-What an agent sends you. Evidence is a list of addresses, so every claim links to the job output or diff behind it. An ask parks the run until someone answers.
+What an agent sends you. Evidence is a list of addresses, so every claim links to the job output or diff behind it. An ask parks the run until someone answers or dismisses it.
 
 ```rust
 pub struct Report {

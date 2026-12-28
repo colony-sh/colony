@@ -11,6 +11,8 @@ struct Chat: Decodable, Sendable {
 
     struct Message: Decodable, Sendable, Identifiable {
         let id: Int64
+        /// Unix ms.
+        let at: Int64
         /// You said it, and not the coordinator.
         let you: Bool
         let text: String

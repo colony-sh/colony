@@ -180,7 +180,11 @@ private struct MessageView: View {
     /// As the work stands now, not as it was when the message came.
     @ViewBuilder private var decisions: some View {
         let ids = (message.show ?? []) + (message.staged ?? [])
-        let cards = store.board.filter { ids.contains($0.id) && $0.ask != nil }
+        // Putting one aside hides it here, until a later message brings it up again.
+        let cards = store.board.filter { work in
+            guard ids.contains(work.id), let ask = work.ask else { return false }
+            return !store.dismissing.contains(ask.address) && (work.dismissed ?? 0) <= message.at
+        }
         if !cards.isEmpty || message.show != nil {
             VStack(spacing: 0) {
                 ForEach(cards) { work in
@@ -260,6 +264,9 @@ private struct DecisionRow: View {
                     Button(first.capitalized) { store.answer(ask.address, with: first) }
                         .buttonStyle(Pill(prominent: work.state != "staged"))
                 }
+                if let ask = work.ask {
+                    CloseButton(label: "Dismiss. It stays on the board.", size: 22) { store.dismiss(ask.address) }
+                }
             }
         }
         .padding(.horizontal, 12)
@@ -269,10 +276,11 @@ private struct DecisionRow: View {
 
 struct CloseButton: View {
     let label: String
+    var size: CGFloat = 28
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) { Image(systemName: "xmark").frame(width: 28, height: 28).contentShape(.rect) }
+        Button(action: action) { Image(systemName: "xmark").frame(width: size, height: size).contentShape(.rect) }
             .buttonStyle(.plain)
             .foregroundStyle(.dim)
             .help(label)
