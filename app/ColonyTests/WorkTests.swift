@@ -79,3 +79,28 @@ func workIsFiledAndAnOlderDaemonHasNoBoard(hasFactory: Bool) async throws {
 }
 
 private let report = #"{"address":"colony://local/data/work/3","agent":"factory","run":3,"at":0,"headline":"h","status":"fine","body":"","evidence":[],"asks":[]}"#
+
+/// The coordinator's reply as the daemon sends it, and how a dashboard's figures read.
+@Test func theChatAndItsFiguresDecode() throws {
+    let decoder = JSONDecoder()
+    decoder.keyDecodingStrategy = .convertFromSnakeCase
+    let json = #"""
+    {"messages":[{"id":1,"at":1,"you":true,"text":"hi","yes":null,"results":[]},
+     {"id":2,"at":2,"you":false,"text":"ok","answers":1,"staged":[4],"show":[2],"yes":null,"results":[],
+      "actions":[{"text":"Start #4 New","action":{"do":"start","work":4}},{"text":"Start #1 Old","action":{"do":"start","work":1}}],
+      "dashboard":{"name":"Now","span":"","blocks":[{"title":"t","kind":"number","unit":"seconds","sql":"SELECT 1"}]}}],
+     "directions":[{"id":3,"text":"Only bugs","repo":null}],"dashboards":[],"thinking":false}
+    """#
+    let chat = try decoder.decode(Chat.self, from: Data(json.utf8))
+    #expect(chat.messages[1].yesLabel == "Start all 2")
+    #expect(chat.messages[1].dashboard?.blocks.first?.unit == "seconds")
+
+    let figures = try decoder.decode(Figures.self, from: Data(#"""
+    {"repos":["a"],"results":[{"columns":["x"],"rows":[["Plan",16800],[null,58.4],["b",41200000]]},{"error":"no"}]}
+    """#.utf8))
+    let rows = try #require(figures.results[0].rows)
+    #expect(rows[0][1].shown("seconds") == "4h 40m")
+    #expect(rows[1].map { $0.shown("percent") } == ["–", "58%"])
+    #expect(rows[2][1].number == 41_200_000)
+    #expect(figures.results[1].error == "no")
+}

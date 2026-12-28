@@ -192,7 +192,7 @@ private struct FilingBar: View {
         let chosen = repo ?? repos.first
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                TextField("File work", text: $title)
+                TextField(store.chat == nil ? "File work" : "File work, or ask the coordinator", text: $title)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit { file(chosen) }
                 if repos.count > 1 {
@@ -205,6 +205,12 @@ private struct FilingBar: View {
                     Text((chosen as NSString).lastPathComponent).foregroundStyle(.dim).help(chosen)
                 }
                 Button("File work") { file(chosen) }.disabled(!ready || chosen == nil)
+                if store.chat != nil {
+                    Button("Ask coordinator", action: ask)
+                        .buttonStyle(.plain)
+                        .foregroundStyle(theme.link)
+                        .disabled(sending)
+                }
                 Button { detailing = true } label: { Image(systemName: "plus") }
                     .help("File work with details, or in another repository")
                     .accessibilityLabel("File work with details, or in another repository")
@@ -218,6 +224,17 @@ private struct FilingBar: View {
     }
 
     private var ready: Bool { !sending && !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    /// Says what you typed, or opens the conversation.
+    private func ask() {
+        guard ready else { return store.show(.coordinator) }
+        sending = true
+        Task {
+            if await store.say(title) { title = "" }
+            sending = false
+            store.show(.coordinator)
+        }
+    }
 
     private func file(_ repo: String?) {
         guard ready else { return }

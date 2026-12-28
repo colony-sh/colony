@@ -10,6 +10,7 @@ struct AgentsView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+                if store.chat != nil { coordinator }
                 Section {
                     ForEach(store.agents) { agent in
                         let selected = store.selectedAgent == agent.name
@@ -24,9 +25,55 @@ struct AgentsView: View {
                 }
                 // On the other screens the line has its own view.
                 if let work = store.work, store.screen == .terminal { factory(work) }
+                if let kept = store.chat?.dashboards, !kept.isEmpty { dashboards(kept) }
             }
         }
         .sheet(isPresented: $filing) { FileWorkView(store: store) }
+    }
+
+    private var coordinator: some View {
+        Button { store.show(.coordinator) } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "bubble.left").font(.system(size: 15))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Coordinator").font(.system(size: 13, weight: .semibold))
+                    Text("Ask, direct or get an update").font(.system(size: 11)).foregroundStyle(.dim).lineLimit(1)
+                }
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(store.screen == .coordinator ? theme.accent.opacity(0.2) : theme.fill(0.08), in: .rect(cornerRadius: 8))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 8)
+        .padding(.top, 10)
+        .accessibilityAddTraits(store.screen == .coordinator ? .isSelected : [])
+    }
+
+    private func dashboards(_ kept: [Dashboard]) -> some View {
+        Section {
+            ForEach(kept, id: \.name) { dashboard in
+                let selected = store.screen == .coordinator && store.dashboard == dashboard
+                Button {
+                    store.dashboard = dashboard
+                    store.show(.coordinator)
+                } label: {
+                    Text(dashboard.name)
+                        .font(.system(size: 13))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 7)
+                        .background(selected ? theme.fill(0.1) : .clear, in: .rect(cornerRadius: 6))
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 6)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        } header: {
+            PanelTitle(text: "DASHBOARDS")
+        }
     }
 
     private func factory(_ work: [WorkItem]) -> some View {

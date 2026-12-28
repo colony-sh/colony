@@ -56,6 +56,8 @@ struct WorkItem: Decodable, Sendable, Identifiable {
     let plan: Plan?
     /// Failed steps since you last answered.
     let fails: Int
+    /// Its place in what you put first. Nil: not among it.
+    let rank: Int?
     let history: [Step]
 
     var isFinished: Bool { state == "merged" || state == "dropped" }
@@ -101,6 +103,7 @@ struct WorkItem: Decodable, Sendable, Identifiable {
     var sourceName: String? {
         guard let source else { return nil }
         if source.hasPrefix("issue#") { return "Issue \(source.dropFirst(6))" }
+        if source.hasPrefix("chat@") { return "You asked" }
         if source.hasPrefix("ci:") { return "Failing CI" }
         if source.hasPrefix("todo:") {
             let file = source.dropFirst(5).split(separator: "@").first.map(String.init) ?? ""
@@ -151,13 +154,13 @@ enum BoardColumn: String, CaseIterable, Identifiable {
     var isGate: Bool { self == .approve || self == .merge }
 
     /// This column's work: what waits on you, what a station is on, then in the order the line
-    /// takes it, oldest first. What was staged or merged last is on top, the newest 20 merged.
+    /// takes it: what you put first, then oldest first. What was staged or merged last is on top, the newest 20 merged.
     func items(_ work: [WorkItem]) -> [WorkItem] {
         let mine = work.filter { $0.column == self }
         if self == .staged { return mine.sorted { $0.id > $1.id } }
         if self == .merged { return Array(mine.sorted { $0.id > $1.id }.prefix(20)) }
         func rank(_ item: WorkItem) -> Int { item.ask != nil ? 0 : item.active != nil ? 1 : 2 }
-        return mine.sorted { (rank($0), $0.id) < (rank($1), $1.id) }
+        return mine.sorted { (rank($0), $0.rank ?? .max, $0.id) < (rank($1), $1.rank ?? .max, $1.id) }
     }
 }
 
@@ -188,10 +191,7 @@ struct RunSummary: Identifiable {
     /// "41s", "3m", "1h 5m": how long the run took, once it has answered.
     var duration: String? {
         guard let fired, let answered else { return nil }
-        let seconds = Int(answered.timeIntervalSince(fired).rounded())
-        if seconds < 60 { return "\(seconds)s" }
-        if seconds < 3600 { return "\(seconds / 60)m" }
-        return "\(seconds / 3600)h \(seconds / 60 % 60)m"
+        return shortDuration(answered.timeIntervalSince(fired))
     }
 
     /// Runs newest first, from the agent's events and its reports.

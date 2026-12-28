@@ -14,9 +14,9 @@ struct ColonyApp: App {
             CommandMenu("Go") {
                 Button("Go to…") { delegate.store.paletteRequest += 1 }
                     .keyboardShortcut("k")
-                if delegate.store.work != nil {
+                if delegate.store.screens.count > 1 {
                     Divider()
-                    ForEach(Array(Store.Screen.allCases.enumerated()), id: \.element) { index, screen in
+                    ForEach(Array(delegate.store.screens.enumerated()), id: \.element) { index, screen in
                         Button(screen.rawValue) { delegate.store.show(screen) }
                             .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")))
                     }
@@ -58,6 +58,7 @@ struct ContentView: View {
                         .allowsHitTesting(store.screen == .terminal)
                         .accessibilityHidden(store.screen != .terminal)
                     if store.screen == .board { BoardView(store: store).background(theme.background) }
+                    if store.screen == .coordinator { CoordinatorView(store: store).background(theme.background) }
                 }
             }
         }
@@ -140,9 +141,9 @@ struct Header: View {
                 status.lineLimit(1)
                 Spacer(minLength: 0)
             }
-            if store.work != nil {
+            if store.screens.count > 1 {
                 Picker("View", selection: Binding(get: { store.screen }, set: { store.show($0) })) {
-                    ForEach(Store.Screen.allCases, id: \.self) { Text($0.rawValue) }
+                    ForEach(store.screens, id: \.self) { Text($0.rawValue) }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
@@ -174,7 +175,7 @@ struct Header: View {
         case .connecting:
             Label("colonyd", systemImage: "circle.dotted").foregroundStyle(.dim)
         case .connected(let hello):
-            Label("colonyd  pid \(hello.pid)", systemImage: "circle.fill").foregroundStyle(theme.running)
+            Label("colonyd  pid \(String(hello.pid))", systemImage: "circle.fill").foregroundStyle(theme.running)
         case .down(let why):
             Label(!store.agents.isEmpty ? "colonyd not reachable, showing the last state: \(why)" : "colonyd not reachable: \(why)", systemImage: "circle")
                 .foregroundStyle(theme.needsYou)
