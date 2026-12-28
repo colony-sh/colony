@@ -91,15 +91,15 @@ struct ContentView: View {
                 .padding(.top, 72)
             }
         }
-        .sheet(isPresented: Bindable(store.mirror).showSetup) {
-            MirrorSetup(mirror: store.mirror, isOn: store.mirrorIsOn)
-        }
         .onChange(of: store.focusAsksRequest) {
             store.select(agent: nil)
             asksFocused = true
         }
         .onChange(of: store.paletteRequest) { showPalette = true }
         .onChange(of: store.opened) { _, opened in if opened != nil { openFocused = true } }
+        .sheet(isPresented: Bindable(store.mirror).showSetup) {
+            MirrorSetup(mirror: store.mirror, isOn: store.mirrorIsOn)
+        }
     }
 
     private func closeOpened() {
