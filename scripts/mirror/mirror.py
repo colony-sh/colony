@@ -47,15 +47,33 @@ class Paths:
         self.sites = self.root / "sites.txt"
         self.digest = self.root / "digest"
         self.score = self.root / "score.md"
+        self.state = self.root / "score.json"  # the same for the Colony app
+        self.unread = self.root / "unread.txt"  # browsers the last digest could not read
         self.answers = home / ".colony/agents/mirror/private"
         self.log = home / ".config/colony/tuple-space.db"
         self.repos = home / "src/github.com"
         self.claude = home / ".claude/projects"
 
 
+# ponytail: known shapes only. A secret with no telltale shape gets through, which is one
+# reason you read the first digest.
+SECRET = re.compile(r"""
+    -----BEGIN[ ][A-Z ]*PRIVATE[ ]KEY.*
+    | \b(?:sk|pk|rk|whsec)[-_][A-Za-z0-9_-]{16,}
+    | \b(?:gh[pousr]_|github_pat_|glpat-|xox[abeoprs]-|npm_|hf_|AIza|ya29\.)[A-Za-z0-9_.-]{10,}
+    | \b(?:AKIA|ASIA)[A-Z0-9]{16}\b
+    | \beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}[A-Za-z0-9_.-]*
+    | (?<=://)[^/\s:@]*:[^/\s@]+(?=@)
+    | (?i:\b[a-z0-9_-]*(?:password|passwd|secret|token|api[-_]?key)["']?\s*[=:]\s*)\S{6,}
+    | (?i:\bbearer\s+)[A-Za-z0-9._~+/=-]{16,}
+""", re.VERBOSE | re.DOTALL)
+
+
 def one_line(text, limit: int) -> str:
-    """Text from outside, as one quoted line: no line breaks, no control characters."""
-    text = re.sub(r"\s+", " ", "".join(c if c.isprintable() else " " for c in str(text or "")))
+    """Text from outside, as one quoted line: no line breaks, no control characters, and
+    nothing shaped like a password or key."""
+    text = SECRET.sub("[secret]", str(text or ""))
+    text = re.sub(r"\s+", " ", "".join(c if c.isprintable() else " " for c in text))
     text = text.strip()
     return json.dumps(text if len(text) <= limit else text[:limit - 1] + "…", ensure_ascii=False)
 
@@ -170,8 +188,10 @@ def reading_md(paths: Paths, since: datetime) -> tuple[str, int, list[str]]:
 # ---- commits ----------------------------------------------------------------------------
 
 def git(repo: Path, *args: str) -> str:
-    done = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True,
-                          errors="replace")
+    # A repository's own config can name programs for git to run. Reading a log needs none.
+    safe = ["-c", "log.showSignature=false", "-c", "core.fsmonitor=false"]
+    done = subprocess.run(["git", "--no-pager", *safe, "-C", str(repo), *args], capture_output=True,
+                          text=True, errors="replace", env={**os.environ, "GIT_NO_LAZY_FETCH": "1"})
     return done.stdout.strip() if done.returncode == 0 else ""
 
 
@@ -272,6 +292,7 @@ def write_digest(paths: Paths, now: datetime) -> dict:
                             for at, repo, s in commits)]) + "\n")
     private_write(paths.digest / "questions.md", asked)
     private_write(paths.digest / "conversations.md", talks)
+    private_write(paths.unread, "".join(f"{browser}\n" for browser in unread))
     return {"pages": pages, "commits": len(commits), "waiting": waiting,
             "conversations": conversations, "unread": unread}
 
@@ -295,8 +316,18 @@ def locked_guesses(paths: Paths, evs: list[dict]) -> list[dict]:
             continue
         guesses = parse_guesses(text.decode("utf-8", "replace"))
         if guesses is not None:
-            runs.append({"seq": e["seq"], "at": datetime.fromtimestamp(e["at"] / 1000), **guesses})
+            runs.append({"run": int(run), "seq": e["seq"],
+                         "at": datetime.fromtimestamp(e["at"] / 1000), **guesses})
     return runs
+
+
+def newest_problem(paths: Paths, runs: list[dict]) -> str | None:
+    """Why the newest run left no guesses, from its kept answer, or None if it left some."""
+    kept = [int(p.stem[4:]) for p in paths.answers.glob("run-*.txt") if p.stem[4:].isdigit()]
+    if not kept or max(kept) in {r["run"] for r in runs}:
+        return None
+    text = (paths.answers / f"run-{max(kept)}.txt").read_text(encoding="utf-8", errors="replace")
+    return f"run {max(kept)} left no guesses: {text[:500]}"
 
 
 def parse_guesses(text: str) -> dict | None:
@@ -365,15 +396,24 @@ def write_score(paths: Paths, now: datetime) -> tuple[int, int]:
     grades = grade_answers(questions(evs), runs) + grade_work(commits, runs, now)
     lines = ["# Mirror score", "", f"{now:%Y-%m-%d}. The last {LAST} guesses of each kind.", "",
              "| Kind | Mirror | Always guessing the usual |", "| --- | --- | --- |"]
-    misses = []
+    misses, kinds = [], []
     for kind in sorted({g["kind"] for g in grades}):
         last = [g for g in grades if g["kind"] == kind][-LAST:]
         lines.append(f"| {kind.replace('|', '/')} | {sum(g['right'] for g in last)} of {len(last)} "
                      f"| {sum(g['usual'] for g in last)} of {len(last)} |")
         misses += [f"- {g['miss']}" for g in last if not g["right"]]
+        kinds.append({"kind": kind, "right": sum(g["right"] for g in last),
+                      "usual": sum(g["usual"] for g in last), "of": len(last)})
     if not grades:
         lines.append("| Nothing to grade yet | | |")
     private_write(paths.score, "\n".join([*lines, "", "## Misses", "", *(misses or ["None."])]) + "\n")
+    # The app says what is locked, never what was guessed: seeing a guess could sway you.
+    private_write(paths.state, json.dumps({
+        "kinds": kinds, "misses": [m[2:] for m in misses], "problem": newest_problem(paths, runs),
+        "unread": paths.unread.read_text().splitlines() if paths.unread.exists() else [],
+        "locked": {"run": runs[-1]["run"], "at": int(runs[-1]["at"].timestamp()),
+                   "answers": len(runs[-1]["answers"]), "project": bool(runs[-1]["repo"])}
+        if runs else None}))
     return len(grades), len(runs)
 
 

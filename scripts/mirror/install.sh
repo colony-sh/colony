@@ -1,9 +1,21 @@
 #!/bin/bash
 # Switch the mirror on: make its agent and run it each morning at 06:50. Safe to run again.
+# With --off, switch it off: no more digests or runs until it is switched on again.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$HOME/.colony/mirror"
 colony="${MIRROR_COLONY:-$HOME/.colony/soak/bin/colony}"
+
+plist="$HOME/Library/LaunchAgents/sh.colony.mirror.plist"
+state() { "$colony" -c 'agent list' | awk '$1 == "mirror" { print $2 }'; }
+
+if [ "${1:-}" = --off ]; then
+    [ -n "${MIRROR_NO_LAUNCHD:-}" ] || launchctl bootout "gui/$(id -u)/sh.colony.mirror" 2>/dev/null || true
+    rm -f "$plist"
+    case "$(state)" in sleeping|running|parked) "$colony" -c 'agent pause mirror' ;; esac
+    echo "The mirror is off. What it kept is still in $root"
+    exit 0
+fi
 
 grep -qE '^\s*\[\s*[xX]\s*\]' "$root/sites.txt" 2>/dev/null ||
     { echo "Tick at least one site first: $here/mirror.py sites, then edit $root/sites.txt"; exit 1; }
@@ -13,16 +25,27 @@ grep -qE '^\s*\[\s*[xX]\s*\]' "$root/sites.txt" 2>/dev/null ||
 "$colony" -c 'agent help' | grep -q -- --private ||
     { echo "$colony has no private runs, so what the mirror reads would stay in the log. Update it first."; exit 1; }
 
-if ! "$colony" -c 'agent list' | awk '{print $1}' | grep -qx mirror; then
+# An agent already named mirror must be the private one: no log, no hosts, only the digest.
+now="$(state)"
+if [ -n "$now" ]; then
+    made="$(/usr/bin/sqlite3 "file:$HOME/.config/colony/tuple-space.db?mode=ro" "SELECT json_extract(data, '$.private') || ' ' || json_extract(data, '$.grants') || ' ' || json_extract(data, '$.image') || ' ' || json_extract(data, '$.workdir') FROM events WHERE kind = 'AgentCreated' AND subject = 'colony://local/agent/mirror' ORDER BY seq DESC LIMIT 1")"
+    [ "$made" = "1 [] localhost/colony-run:latest $root/digest" ] ||
+        { echo "An agent named mirror exists but is not the private one this makes, so it stays off."; exit 1; }
+fi
+
+case "$now" in
+paused) "$colony" -c 'agent resume mirror' ;;
+retired) echo "The mirror agent was retired, which is for good, so it cannot be switched on."; exit 1 ;;
+"")
     charter="$(sed "s/'/’/g" "$here/charter.md")"
     # No --allow-host: its container reaches nothing. launchd fires it, so its own beat is rare.
     # ponytail: launchd is the clock until the engine can fire at a time of day.
     "$colony" -c "agent new mirror --private --image run --every 30d --run-tokens 150000 --in '$root/digest' --charter '$charter'"
-fi
+    ;;
+esac
 
 mkdir -p "$root/bin" "$HOME/Library/LaunchAgents"
 cp "$here/mirror.py" "$here/run.sh" "$root/bin/"
-plist="$HOME/Library/LaunchAgents/sh.colony.mirror.plist"
 sed "s|@HOME@|$HOME|" "$here/sh.colony.mirror.plist" > "$plist"
 if [ -z "${MIRROR_NO_LAUNCHD:-}" ]; then
     launchctl bootout "gui/$(id -u)/sh.colony.mirror" 2>/dev/null || true

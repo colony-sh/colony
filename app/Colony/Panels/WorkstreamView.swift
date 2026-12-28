@@ -12,8 +12,11 @@ struct WorkstreamView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 8, pinnedViews: [.sectionHeaders]) {
                 Section {
-                    details
-                    if !agent.isRetired { AgentControls(agent: agent, store: store) }
+                    if agent.name != "mirror" { details }
+                    if agent.name == "mirror" {
+                        // Its own controls: launchd fires it, not its beat; a message would be kept in the log, and a retired name is gone for good.
+                        MirrorPanel(agent: agent, mirror: store.mirror, isOn: store.mirrorIsOn)
+                    } else if !agent.isRetired { AgentControls(agent: agent, store: store) }
                     ForEach(runs) { RunRow(run: $0, store: store) }
                 } header: {
                     HStack {

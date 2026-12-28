@@ -30,6 +30,8 @@ private struct AgentRow: View {
     private var waiting: Int { agent.openAsks.count + agent.proposedNotes.count }
 
     private var detail: String {
+        // The morning job fires it; its own beat is a month away.
+        if agent.name == "mirror", agent.state == "sleeping" { return "sleeping · mornings at 06:50" }
         if let beat = agent.nextBeat, !agent.isRetired {
             return "\(agent.state) · next \(shortTime(Date(timeIntervalSince1970: Double(beat) / 1000)))"
         }

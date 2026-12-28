@@ -14,7 +14,12 @@ targets:
   Colony:
     type: application
     platform: macOS
-    sources: [Colony]
+    sources:
+      - Colony
+      # The mirror's scripts, run by Daemon/Mirror.swift.
+      - path: ../scripts/mirror
+        type: folder
+        buildPhase: resources
     dependencies:
       - package: GhosttyKit
         product: GhosttyTerminal

@@ -14,6 +14,7 @@ struct ColonyApp: App {
             CommandMenu("Go") {
                 Button("Go to…") { delegate.store.paletteRequest += 1 }
                     .keyboardShortcut("k")
+                Button("Mirror…") { delegate.store.showMirror() }
             }
             CommandMenu("Asks") {
                 Button("Answer Asks") { delegate.store.focusAsksRequest += 1 }
@@ -87,6 +88,9 @@ struct ContentView: View {
                 }
                 .padding(.top, 72)
             }
+        }
+        .sheet(isPresented: Bindable(store.mirror).showSetup) {
+            MirrorSetup(mirror: store.mirror, isOn: store.mirrorIsOn)
         }
         .onChange(of: store.focusAsksRequest) {
             store.select(agent: nil)

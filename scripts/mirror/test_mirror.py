@@ -197,6 +197,29 @@ class Work(Home):
         self.assertNotIn("THEIRS", text)
         self.assertNotIn("ANCIENT", text)
 
+    def test_a_repository_cannot_make_git_run_a_program(self):
+        self.commit("acme/app", "add login", NOW - timedelta(days=2))
+        ran = self.home / "ran"
+        tool = self.home / "tool"
+        tool.write_text(f"#!/bin/sh\ntouch {ran}\n")
+        tool.chmod(0o755)
+        for key, value in (("log.showSignature", "true"), ("gpg.program", tool), ("core.fsmonitor", tool), ("core.pager", tool)):
+            subprocess.run(["git", "-C", self.paths.repos / "acme/app", "config", key, str(value)], check=True)
+        self.assertIn("add login", self.digest("commits.md"))
+        self.assertFalse(ran.exists())
+
+    def test_secrets_are_blanked(self):
+        for text in ("use sk-ant-" + "a1" * 12, "ghp_" + "b2" * 12, "AKIA" + "C3" * 8, "DB_PASSWORD=hunter2hunter2",
+                     "postgres://me:hunter2hunter2@db", "Authorization: Bearer " + "d4" * 12, 'api_key: "e5e5e5e5e5"',
+                     "-----BEGIN OPENSSH PRIVATE KEY-----\nhunter2hunter2"):
+            got = mirror.one_line("before " + text, 300)
+            self.assertIn("[secret]", got)
+            self.assertTrue(got.startswith('"before '), got)
+            for leak in ("hunter2", "a1a1", "b2b2", "C3C3", "d4d4", "e5e5"):
+                self.assertNotIn(leak, got)
+        plain = "fix the token budget: it resets at noon, see https://example.com/a?b=c"
+        self.assertEqual(json.loads(mirror.one_line(plain, 300)), plain)
+
     def test_questions_waiting_and_answered(self):
         self.ask(1)
         self.ask(2)
@@ -263,6 +286,21 @@ class Score(Home):
             self.guess(n, text=text)
         self.answer(1, "approve")
         self.assertIn("Nothing to grade yet", self.score())
+
+    def test_the_app_is_told_what_is_locked_but_not_the_guess(self):
+        self.ask(1)
+        self.guess(1, {1: "drop"}, repo="acme/secret")
+        self.score()
+        text = self.paths.state.read_text()
+        self.assertNotIn("drop", text)
+        self.assertNotIn("acme/secret", text)
+        got = json.loads(text)
+        self.assertEqual(got["locked"], {"run": 1, "at": int(NOW.timestamp()), "answers": 1, "project": True})
+        self.assertIsNone(got["problem"])
+        self.guess(2, text="agent error: no key")
+        self.score()
+        self.assertEqual(json.loads(self.paths.state.read_text())["problem"],
+                         "run 2 left no guesses: agent error: no key")
 
     def test_next_work(self):
         day = NOW - timedelta(days=3)
