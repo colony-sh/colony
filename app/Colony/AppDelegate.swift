@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         let env = ProcessInfo.processInfo.environment
         Task {
             try? await Task.sleep(for: .seconds(1))
+            if env["COLONY_ADE_MIRROR"] != nil { store.mirror.showSetup = true }
             if let address = env["COLONY_ADE_OPEN"] { store.open(address) }
             if env["COLONY_ADE_PALETTE"] != nil { store.paletteRequest += 1 }
             if let agent = env["COLONY_ADE_AGENT"] { store.select(agent: agent) }

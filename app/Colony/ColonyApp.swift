@@ -14,6 +14,7 @@ struct ColonyApp: App {
             CommandMenu("Go") {
                 Button("Go to…") { delegate.store.paletteRequest += 1 }
                     .keyboardShortcut("k")
+                Button("Mirror…") { delegate.store.showMirror() }
                 if delegate.store.screens.count > 1 {
                     Divider()
                     ForEach(Array(delegate.store.screens.enumerated()), id: \.element) { index, screen in
@@ -84,6 +85,9 @@ struct ContentView: View {
         .onChange(of: store.focusAsksRequest) { showAsks() }
         .onChange(of: store.paletteRequest) { showPalette = true }
         .onChange(of: store.opened) { _, opened in if opened != nil { openFocused = true } }
+        .sheet(isPresented: Bindable(store.mirror).showSetup) {
+            MirrorSetup(mirror: store.mirror, isOn: store.mirrorIsOn).inYourColors()
+        }
     }
 
     private var terminal: some View {
