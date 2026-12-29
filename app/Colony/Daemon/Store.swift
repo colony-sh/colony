@@ -23,12 +23,25 @@ final class Store {
     }
 
     var link: Link = .connecting
-    var screen: Screen = .terminal
+    var screen: Screen = .terminal { didSet { showsProject = false } }
+    /// The picked project's details show in place of the screen.
+    var showsProject = false
     /// Bumped to give the terminal keyboard focus.
     var focusTerminalRequest = 0
     var agents: [Agent] = []
     /// The factory line. Nil from a daemon older than the `work` method.
     var work: [WorkItem]?
+    /// Projects and repositories as the daemon last told them. Nil from a daemon without projects.
+    /// `projects` is what the app shows.
+    var known: Projects?
+    /// What `scope` is worked out from. Kept for the next start.
+    var picked: Int64? { didSet { defaults.set(picked, forKey: "project") } }
+    /// Deleted, and not yet sent: see `remove`.
+    private(set) var removing: Project?
+    /// What you just moved, for a moment.
+    private(set) var moved: Undo?
+    /// Why a project was not changed.
+    var projectError: String?
     /// The conversation with the coordinator. Nil from a daemon without one.
     var chat: Chat?
     /// Beside the conversation.
@@ -76,9 +89,14 @@ final class Store {
     private var client: ADEClient?
     private var seenAsks: Set<String>?
     private var dropTimer: Task<Void, Never>?
+    private var removeTimer: Task<Void, Never>?
+    private var movedTimer: Task<Void, Never>?
+    private let defaults: UserDefaults
 
-    init(path: String = ADEClient.defaultPath) {
+    init(path: String = ADEClient.defaultPath, defaults: UserDefaults = .standard) {
         self.path = path
+        self.defaults = defaults
+        picked = (defaults.object(forKey: "project") as? NSNumber)?.int64Value
     }
 
     /// What needs you, less the reports you just put aside.
@@ -159,6 +177,7 @@ final class Store {
         do {
             let filed = try await client.request(
                 "file", params: ["title": title, "brief": brief, "repo": repo], as: Filed.self)
+            show(project: home(repo: repo))
             select(work: filed.id)
             return nil
         } catch {
@@ -171,9 +190,98 @@ final class Store {
         Screen.allCases.filter { $0 == .terminal || (work != nil && ($0 == .board || chat != nil)) }
     }
 
-    /// Says something to the coordinator. True when the daemon took it.
+    /// Says something to the coordinator, about the project picked. True when the daemon took it.
     @discardableResult
-    func say(_ text: String) async -> Bool { await send("say", ["text": text]) }
+    func say(_ text: String) async -> Bool {
+        var params: [String: any Sendable] = ["text": text]
+        if let project { params["project"] = project.id }
+        return await send("say", params)
+    }
+
+    /// Saves a whole project, a new one without an id of its own. Its id, or nil when the
+    /// daemon refused it.
+    @discardableResult
+    func save(_ project: Project) async -> Int64? {
+        let before = known
+        var params: [String: any Sendable] = [
+            "name": project.name, "goals": project.goals, "repos": project.repos, "agents": project.agents,
+        ]
+        if project.id != Project.none {
+            params["id"] = project.id
+            known?.save(project)
+        }
+        do {
+            guard let client else { throw ADEClient.Failure.connect("colonyd is not connected") }
+            let id = try await client.request("save_project", params: params, as: Saved.self).id
+            if project.id == Project.none {
+                known?.save(Project(id: id, name: project.name, goals: project.goals, repos: project.repos, agents: project.agents))
+            }
+            projectError = nil
+            return id
+        } catch {
+            known = before
+            projectError = String(describing: error)
+            return nil
+        }
+    }
+
+    /// Any other change to projects. The daemon's event brings it back.
+    @discardableResult
+    func change(_ method: String, _ params: [String: any Sendable]) async -> Bool {
+        do {
+            guard let client else { throw ADEClient.Failure.connect("colonyd is not connected") }
+            _ = try await client.raw(method, params: params)
+            projectError = nil
+            return true
+        } catch {
+            projectError = String(describing: error)
+            return false
+        }
+    }
+
+    /// Takes a project off the screen now and tells the daemon after `delay`, as `drop` does:
+    /// deleting ends its standing directions, which the daemon cannot take back.
+    func remove(_ project: Project, after delay: Duration = .seconds(5)) {
+        sendRemove()
+        moved = nil
+        removing = project
+        showsProject = false
+        removeTimer = Task {
+            try? await Task.sleep(for: delay)
+            if !Task.isCancelled { sendRemove() }
+        }
+    }
+
+    /// What can be taken back now, wherever you are. The board has its own for dropped work.
+    var undo: Undo? {
+        guard let removing else { return moved }
+        return Undo(text: "Deleted \(removing.name)") { [weak self] in self?.undoRemove() }
+    }
+
+    func undoRemove() {
+        removeTimer?.cancel()
+        removing = nil
+    }
+
+    private func sendRemove() {
+        removeTimer?.cancel()
+        guard let project = removing else { return }
+        let before = known
+        removing = nil
+        known?.projects.removeAll { $0.id == project.id }
+        Task { if await !change("remove_project", ["id": project.id]) { known = before } }
+    }
+
+    /// Offers to take a move back, for five seconds.
+    func offer(_ undo: Undo?) {
+        movedTimer?.cancel()
+        moved = undo
+        guard undo != nil else { return }
+        movedTimer = Task {
+            try? await Task.sleep(for: .seconds(5))
+            if !Task.isCancelled { moved = nil }
+        }
+    }
 
     /// Answers what a message proposes. On yes, the daemon does all of it now.
     func decide(_ message: Chat.Message, yes: Bool) {
@@ -203,11 +311,12 @@ final class Store {
 
     func isKept(_ dashboard: Dashboard) -> Bool { chat?.dashboards.contains(dashboard) == true }
 
-    /// Counts a dashboard's figures, over one repository or all.
+    /// Counts a dashboard's figures, over one repository or all of the project picked.
     func figures(_ dashboard: Dashboard, repo: String?) async throws -> Figures {
         guard let client else { throw ADEClient.Failure.connect("colonyd is not connected") }
         var params: [String: any Sendable] = ["queries": dashboard.blocks.map(\.sql)]
         if let repo { params["repo"] = repo }
+        if let scope { params["project"] = scope }
         return try await client.request("query", params: params, as: Figures.self)
     }
 
@@ -218,11 +327,16 @@ final class Store {
 
     func select(work id: Int?) {
         selectedWork = id
-        if id != nil { screen = .board }
+        guard let id else { return }
+        screen = .board
+        if let item = work?.first(where: { $0.id == id }) { show(project: home(repo: item.repo)) }
     }
 
+    /// The factory line of the project picked.
+    var board: [WorkItem] { line.filter { isHere(home(repo: $0.repo)) } }
+
     /// The factory line less what you dropped.
-    var board: [WorkItem] {
+    var line: [WorkItem] {
         (work ?? []).filter { item in
             item.id != dropping?.id && item.ask.flatMap { pending[$0.address] } != "drop"
         }
@@ -254,7 +368,10 @@ final class Store {
 
     /// Nil goes back to the feed.
     func select(agent name: String?) {
-        if name != nil { screen = .terminal }
+        if let name {
+            screen = .terminal
+            if ownAgents.contains(where: { $0.name == name }) { show(project: home(agent: name)) }
+        }
         guard name != selectedAgent else { return }
         controlError = nil
         selectedAgent = name
@@ -329,7 +446,9 @@ final class Store {
             async let feed = requests.request("feed", as: Feed.self)
             async let work = Self.known("work", requests, as: [WorkItem].self)
             async let chat = Self.known("chat", requests, as: Chat.self)
-            show(agents: try await agents, feed: try await feed, work: try await work, chat: try await chat)
+            async let projects = Self.known("projects", requests, as: Projects.self)
+            show(agents: try await agents, feed: try await feed, work: try await work,
+                 chat: try await chat, projects: try await projects)
             await loadAgentEvents()
         }
         throw ADEClient.Failure.closed
@@ -344,7 +463,7 @@ final class Store {
         }
     }
 
-    private func show(agents: [Agent], feed: Feed, work: [WorkItem]?, chat: Chat?) {
+    private func show(agents: [Agent], feed: Feed, work: [WorkItem]?, chat: Chat?, projects: Projects?) {
         let first = self.agents.isEmpty && self.feed.isEmpty && needsYou.isEmpty
         let urgent = Set(feed.needsYou.map(\.id))
         let before = Set(openAsks.map(\.id))
@@ -352,6 +471,7 @@ final class Store {
         withAnimation(first ? nil : .snappy(duration: 0.15)) {
             self.agents = agents.sorted { ($0.isRetired ? 1 : 0, $0.name) < ($1.isRetired ? 1 : 0, $1.name) }
             self.work = work
+            known = projects
             // A new dashboard opens by itself; one from before the app started does not.
             if let last = self.chat?.messages.last?.id,
                let new = chat?.messages.last(where: { $0.id > last && $0.dashboard != nil })?.dashboard { dashboard = new }
@@ -403,6 +523,10 @@ struct Opened: Equatable {
 
 private struct Filed: Decodable, Sendable {
     let id: Int
+}
+
+private struct Saved: Decodable, Sendable {
+    let id: Int64
 }
 
 private struct Answered: Decodable, Sendable {

@@ -31,8 +31,8 @@ private struct ChatView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if let directions = chat?.directions, !directions.isEmpty {
-                standing(directions)
+            if !store.directions.isEmpty {
+                standing
                 Divider()
             }
             conversation
@@ -54,20 +54,10 @@ private struct ChatView: View {
         .onAppear { focused = true }
     }
 
-    private func standing(_ directions: [Chat.Direction]) -> some View {
+    private var standing: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Standing directions").font(.system(size: 11, weight: .semibold)).foregroundStyle(.dim)
-            ForEach(directions) { direction in
-                HStack(spacing: 8) {
-                    Text(direction.text)
-                    if let repo = direction.repo {
-                        Text((repo as NSString).lastPathComponent).font(.system(size: 11)).foregroundStyle(.dim)
-                    }
-                    Spacer(minLength: 0)
-                    CloseButton(label: "End this direction") { store.tell("end_direction", ["id": direction.id]) }
-                }
-                .font(.system(size: 13))
-            }
+            ForEach(store.directions) { DirectionRow(direction: $0, store: store) }
         }
         .column()
         .padding(.vertical, 10)
@@ -97,7 +87,8 @@ private struct ChatView: View {
 
     private var input: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            TextField(store.dashboard == nil ? "Ask, direct or request a dashboard" : "Change this dashboard, or ask anything",
+            TextField(store.dashboard != nil ? "Change this dashboard, or ask anything"
+                          : store.project.map { "Ask or direct, about \($0.name)" } ?? "Ask, direct or request a dashboard",
                       text: $draft, axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(.system(size: 14))
@@ -181,7 +172,7 @@ private struct MessageView: View {
     @ViewBuilder private var decisions: some View {
         let ids = (message.show ?? []) + (message.staged ?? [])
         // Putting one aside hides it here, until a later message brings it up again.
-        let cards = store.board.filter { work in
+        let cards = store.line.filter { work in
             guard ids.contains(work.id), let ask = work.ask else { return false }
             return !store.dismissing.contains(ask.address) && (work.dismissed ?? 0) <= message.at
         }

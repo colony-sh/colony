@@ -14,9 +14,34 @@ struct FeedView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 8, pinnedViews: [.sectionHeaders]) {
-                    if !store.urgent.isEmpty {
+                    if !store.urgentHere.isEmpty || store.elsewhere > 0 {
                         Section {
-                            ForEach(store.urgent) { card($0, urgent: true) }
+                            ForEach(store.urgentHere, id: \.project) { group in
+                                if let name = store.projectTag(group.project) {
+                                    HStack {
+                                        Text(name).fontWeight(.semibold)
+                                        Spacer(minLength: 0)
+                                        Text("\(group.reports.count)").foregroundStyle(.dim)
+                                    }
+                                    .font(.system(size: 12))
+                                    .padding(.horizontal, 14)
+                                    .padding(.top, 4)
+                                    .accessibilityElement(children: .combine)
+                                    .accessibilityAddTraits(.isHeader)
+                                }
+                                ForEach(group.reports) { card($0, urgent: true) }
+                            }
+                            if store.urgentHere.isEmpty {
+                                Text("Nothing needs you here.").font(.system(size: 12)).foregroundStyle(.dim).padding(.horizontal, 14)
+                            }
+                            if store.elsewhere > 0 {
+                                Button("\(store.elsewhere) more \(store.elsewhere == 1 ? "needs" : "need") you in other projects") { store.pick(nil) }
+                                    .buttonStyle(.plain)
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(theme.needsYou)
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 4)
+                            }
                         } header: {
                             HStack(spacing: 0) {
                                 PanelTitle(text: "NEEDS YOU")
@@ -34,7 +59,7 @@ struct FeedView: View {
                         }
                     }
                     Section {
-                        ForEach(store.feed) { card($0, urgent: false) }
+                        ForEach(store.feed.filter { store.isHere(store.home($0)) }) { card($0, urgent: false) }
                     } header: {
                         PanelTitle(text: "FEED")
                     }
@@ -49,7 +74,7 @@ struct FeedView: View {
         .focused(focused)
         .focusEffectDisabled()
         .onChange(of: focused.wrappedValue) { _, isFocused in
-            let open = store.openAsks.map(\.id)
+            let open = store.asksHere.map(\.id)
             if !isFocused {
                 store.selectedAsk = nil
             } else if store.selectedAsk.map({ !open.contains($0) }) ?? true {
@@ -59,7 +84,7 @@ struct FeedView: View {
         .onKeyPress { press in handle(press) }
     }
 
-    private var failures: [Report] { store.urgent.filter(\.isFailure) }
+    private var failures: [Report] { store.urgentHere.flatMap(\.reports).filter(\.isFailure) }
 
     private func card(_ report: Report, urgent: Bool) -> some View {
         ReportCard(report: report, urgent: urgent, selected: selected, store: store)
@@ -72,7 +97,7 @@ struct FeedView: View {
         case (.upArrow, _), (_, "k"): move(-1)
         case (_, "o"): openEvidence()
         case (_, "x"):
-            if let ask = store.openAsks.first(where: { $0.id == selected })?.ask { close(ask) { store.dismiss(ask.address) } }
+            if let ask = store.asksHere.first(where: { $0.id == selected })?.ask { close(ask) { store.dismiss(ask.address) } }
         default:
             guard let digit = Int(press.characters), (1...9).contains(digit) else { return .ignored }
             answer(option: digit - 1)
@@ -81,27 +106,27 @@ struct FeedView: View {
     }
 
     private func move(_ step: Int) {
-        let open = store.openAsks.map(\.id)
+        let open = store.asksHere.map(\.id)
         guard !open.isEmpty else { return }
         let index = selected.flatMap { open.firstIndex(of: $0) } ?? -step
         store.selectedAsk = open[min(max(index + step, 0), open.count - 1)]
     }
 
     private func openEvidence() {
-        guard let item = store.openAsks.first(where: { $0.id == selected }),
+        guard let item = store.asksHere.first(where: { $0.id == selected }),
               let evidence = item.report.evidence.first else { return }
         store.open(evidence)
     }
 
     private func answer(option: Int) {
-        guard let ask = store.openAsks.first(where: { $0.id == selected })?.ask,
+        guard let ask = store.asksHere.first(where: { $0.id == selected })?.ask,
               ask.options.indices.contains(option) else { return }
         close(ask) { store.answer(ask.address, with: ask.options[option]) }
     }
 
     /// Then the next ask, so a run of asks is gone through without leaving the keys.
     private func close(_ ask: Ask, by action: () -> Void) {
-        let open = store.openAsks
+        let open = store.asksHere
         guard let index = open.firstIndex(where: { $0.id == ask.address }) else { return }
         action()
         let rest = open.filter { $0.id != ask.address }

@@ -643,9 +643,9 @@ pub struct Instance {
 }
 
 pub enum InstanceScope {
-    Project { machine: HostId, repo: PathBuf },  // a factory bound to one repository
-    Room(RoomName),                              // a shared room and its data
-    Private(SessionId),                          // your own session
+    Project { machine: HostId, project: ProjectId },  // repositories, agents and goals
+    Room(RoomName),                                   // a shared room and its data
+    Private(SessionId),                               // your own session
 }
 
 pub struct TabStrip {  // per window, not shared

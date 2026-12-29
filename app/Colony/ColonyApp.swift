@@ -52,14 +52,12 @@ struct ContentView: View {
             HStack(spacing: 0) {
                 AgentsView(store: store).frame(width: 220)
                 Divider()
-                // The terminal keeps its size and its shell behind the other screens.
-                ZStack {
-                    terminal
-                        .opacity(store.screen == .terminal ? 1 : 0)
-                        .allowsHitTesting(store.screen == .terminal)
-                        .accessibilityHidden(store.screen != .terminal)
-                    if store.screen == .board { BoardView(store: store).background(theme.background) }
-                    if store.screen == .coordinator { CoordinatorView(store: store).background(theme.background) }
+                VStack(spacing: 0) {
+                    if store.scope != nil {
+                        ProjectBar(store: store)
+                        Divider()
+                    }
+                    screens
                 }
             }
         }
@@ -73,6 +71,7 @@ struct ContentView: View {
                 Palette(store: store) {
                     showPalette = false
                 } answer: { ask in
+                    if let report = store.openAsks.first(where: { $0.id == ask })?.report { store.show(project: store.home(report)) }
                     showAsks()
                     store.selectedAsk = ask
                 }
@@ -88,6 +87,26 @@ struct ContentView: View {
         .sheet(isPresented: Bindable(store.mirror).showSetup) {
             MirrorSetup(mirror: store.mirror, isOn: store.mirrorIsOn).inYourColors()
         }
+    }
+
+    /// The terminal keeps its shell behind the other screens.
+    private var screens: some View {
+        let details = store.showsProject ? store.project : nil
+        let atTerminal = store.screen == .terminal && details == nil
+        return ZStack {
+            terminal
+                .opacity(atTerminal ? 1 : 0)
+                .allowsHitTesting(atTerminal)
+                .accessibilityHidden(!atTerminal)
+            if let details {
+                ProjectDetails(project: details, store: store).id(details.id).background(theme.background)
+            } else if store.screen == .board {
+                BoardView(store: store).background(theme.background)
+            } else if store.screen == .coordinator {
+                CoordinatorView(store: store).background(theme.background)
+            }
+        }
+        .overlay(alignment: .bottom) { if let undo = store.undo { UndoBar(undo: undo) } }
     }
 
     private var terminal: some View {
@@ -146,8 +165,10 @@ struct Header: View {
                 Spacer(minLength: 0)
             }
             if store.screens.count > 1 {
-                Picker("View", selection: Binding(get: { store.screen }, set: { store.show($0) })) {
-                    ForEach(store.screens, id: \.self) { Text($0.rawValue) }
+                Picker("View", selection: Binding<Store.Screen?>(
+                    get: { store.showsProject ? nil : store.screen }, set: { if let screen = $0 { store.show(screen) } }
+                )) {
+                    ForEach(store.screens, id: \.self) { Text($0.rawValue).tag(Optional($0)) }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
@@ -156,7 +177,8 @@ struct Header: View {
             HStack(spacing: 12) {
                 Spacer(minLength: 0)
                 if store.waiting > 0 {
-                    Text(store.waiting == 1 ? "1 ask waiting" : "\(store.waiting) asks waiting")
+                    Text((store.waiting == 1 ? "1 ask waiting" : "\(store.waiting) asks waiting")
+                        + (store.scope == nil ? "" : ", \(store.asksHere.count) here"))
                         .foregroundStyle(theme.needsYou)
                 }
                 Text("⌘K").foregroundStyle(.dim)

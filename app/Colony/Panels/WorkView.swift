@@ -279,7 +279,7 @@ struct FileWorkView: View {
         .textFieldStyle(.roundedBorder)
         .padding(16)
         .frame(width: 440)
-        .onAppear { repo = store.work?.max { $0.id < $1.id }?.repo ?? "" }
+        .onAppear { repo = store.repos.first ?? "" }
         .fileImporter(isPresented: $choosing, allowedContentTypes: [.folder]) { result in
             if case .success(let url) = result { repo = url.path }
         }

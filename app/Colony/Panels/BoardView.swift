@@ -12,9 +12,17 @@ struct BoardView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            FilingBar(store: store)
-            Divider()
-            columns
+            if store.project?.repos.isEmpty == true, store.board.isEmpty {
+                VStack(spacing: 6) {
+                    Text("This project has no repositories, so nothing goes through the factory.").font(.system(size: 14))
+                    Text("Add one in Project details when you want work built here.").font(.system(size: 12)).foregroundStyle(.dim)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                FilingBar(store: store)
+                Divider()
+                columns
+            }
             if let selected {
                 Divider()
                 WorkDetails(work: selected, store: store, revising: $revising)
@@ -83,20 +91,7 @@ struct BoardView: View {
 
     @ViewBuilder private var undo: some View {
         if let dropped = store.dropping {
-            HStack(spacing: 12) {
-                Text("Dropped “\(dropped.title)”").lineLimit(1)
-                Button("Undo") { store.undoDrop() }
-                    .buttonStyle(.plain)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(theme.link)
-            }
-            .font(.system(size: 13))
-            .padding(.horizontal, 14)
-            .padding(.vertical, 9)
-            .background(.regularMaterial, in: .rect(cornerRadius: 9))
-            .shadow(radius: 12)
-            .frame(maxWidth: 480)
-            .padding(.bottom, 16)
+            UndoBar(undo: Undo(text: "Dropped “\(dropped.title)”") { store.undoDrop() })
         }
     }
 
@@ -134,7 +129,7 @@ private struct WorkCard: View {
             Button { store.select(work: selected ? nil : work.id) } label: {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(work.title).font(.system(size: 13, weight: .medium)).lineLimit(4)
-                    Text([work.sourceName ?? "#\(work.id)", work.repoName].joined(separator: " · "))
+                    Text([work.sourceName ?? "#\(work.id)", work.repoName, store.projectTag(store.home(repo: work.repo))].compactMap { $0 }.joined(separator: " · "))
                         .font(.system(size: 11)).foregroundStyle(.dim)
                     if !work.fact.isEmpty {
                         Text(work.fact).font(.system(size: 11)).foregroundStyle(work.colorState == "waiting" ? theme.dim : theme.color(work.colorState))
@@ -182,14 +177,9 @@ private struct FilingBar: View {
     @State private var error: String?
     @State private var detailing = false
 
-    /// Every repository the line has worked in, the last one first.
-    private var repos: [String] {
-        var seen = Set<String>()
-        return (store.work ?? []).sorted { $0.id > $1.id }.map(\.repo).filter { seen.insert($0).inserted }
-    }
-
     var body: some View {
-        let chosen = repo ?? repos.first
+        let repos = store.repos
+        let chosen = repo.flatMap { repos.contains($0) ? $0 : nil } ?? repos.first
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 TextField(store.chat == nil ? "File work" : "File work, or ask the coordinator", text: $title)
