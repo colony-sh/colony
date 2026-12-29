@@ -23,9 +23,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             if env["COLONY_ADE_MIRROR"] != nil { store.mirror.showSetup = true }
             if let address = env["COLONY_ADE_OPEN"] { store.open(address) }
             if env["COLONY_ADE_PALETTE"] != nil { store.paletteRequest += 1 }
+            if let project = env["COLONY_ADE_PROJECT"].flatMap(Int64.init) { store.pick(project) }
             if let agent = env["COLONY_ADE_AGENT"] { store.select(agent: agent) }
             if let screen = env["COLONY_ADE_SCREEN"].flatMap(Store.Screen.init) { store.show(screen) }
             if let work = env["COLONY_ADE_WORK"].flatMap(Int.init) { store.select(work: work) }
+            if env["COLONY_ADE_DETAILS"] != nil { store.showsProject = true }
         }
         #endif
     }

@@ -28,7 +28,11 @@ struct DashboardView: View {
         }
         .background(theme.panel)
         .onChange(of: dashboard) { figures = nil }
-        .task(id: Counted(dashboard: dashboard, repo: repo, steps: (store.work ?? []).map(\.history.count))) {
+        .onChange(of: store.scope) { repo = nil }
+        .task(id: Counted(
+            dashboard: dashboard, repo: repo, scope: store.scope, homes: store.projects.map(\.repos),
+            steps: (store.work ?? []).map(\.history.count)
+        )) {
             do {
                 figures = try await store.figures(dashboard, repo: repo)
                 error = nil
@@ -43,6 +47,9 @@ struct DashboardView: View {
     private struct Counted: Equatable {
         let dashboard: Dashboard
         let repo: String?
+        let scope: Int64?
+        /// Which repositories are in which project.
+        let homes: [[String]]
         let steps: [Int]
     }
 
@@ -50,7 +57,9 @@ struct DashboardView: View {
         HStack(alignment: .top, spacing: 8) {
             VStack(alignment: .leading, spacing: 5) {
                 Text(dashboard.name).font(.system(size: 20, weight: .semibold))
-                if !dashboard.span.isEmpty { Text(dashboard.span).font(.system(size: 12)).foregroundStyle(.dim) }
+                Text([store.projects.isEmpty ? nil : store.scope.map(store.projectName) ?? "All projects", dashboard.span]
+                    .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+                    .font(.system(size: 12)).foregroundStyle(.dim)
             }
             Spacer(minLength: 0)
             if store.isKept(dashboard) {

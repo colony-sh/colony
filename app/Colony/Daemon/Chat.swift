@@ -62,6 +62,8 @@ struct Chat: Decodable, Sendable {
         let text: String
         /// Nil: every repository.
         let repo: String?
+        /// Nil: every project.
+        let project: Int64?
     }
 }
 

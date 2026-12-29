@@ -15,6 +15,7 @@ private let askAddress = "colony://local/agent/a/run/1/ask/1"
             switch method {
             case "subscribe": #"{"id":\#(id),"result":{"subscribed":true,"after":0}}"#
             case "hello": #"{"id":\#(id),"result":{"protocol":1,"pid":1}}"#
+            case "projects": #"{"id":\#(id),"error":"unknown method 'projects'"}"#
             case "agents", "work": #"{"id":\#(id),"result":[]}"#
             case "chat": #"{"id":\#(id),"result":{"messages":[],"directions":[],"dashboards":[],"thinking":false}}"#
             case "feed": #"{"id":\#(id),"result":{"needs_you":[\#(report)],"feed":[]}}"#
@@ -52,6 +53,7 @@ private let askAddress = "colony://local/agent/a/run/1/ask/1"
             switch method {
             case "subscribe": #"{"id":\#(id),"result":{"subscribed":true,"after":0}}"#
             case "hello": #"{"id":\#(id),"result":{"protocol":1,"pid":1}}"#
+            case "projects": #"{"id":\#(id),"error":"unknown method 'projects'"}"#
             case "agents", "work": #"{"id":\#(id),"result":[]}"#
             case "chat": #"{"id":\#(id),"result":{"messages":[],"directions":[],"dashboards":[],"thinking":false}}"#
             case "feed": #"{"id":\#(id),"result":{"needs_you":[\#(asks),\#(failure)],"feed":[]}}"#
@@ -100,6 +102,7 @@ private let askAddress = "colony://local/agent/a/run/1/ask/1"
             switch method {
             case "subscribe": #"{"id":\#(id),"result":{"subscribed":true,"after":0}}"#
             case "hello": #"{"id":\#(id),"result":{"protocol":1,"pid":1}}"#
+            case "projects": #"{"id":\#(id),"error":"unknown method 'projects'"}"#
             case "agents", "work": #"{"id":\#(id),"result":[]}"#
             case "chat": #"{"id":\#(id),"result":{"messages":[],"directions":[],"dashboards":[],"thinking":false}}"#
             case "feed": #"{"id":\#(id),"result":{"needs_you":[],"feed":[]}}"#

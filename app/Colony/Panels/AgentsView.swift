@@ -10,25 +10,39 @@ struct AgentsView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+                if store.known != nil { ProjectsSection(store: store) }
                 if store.chat != nil { coordinator }
-                Section {
-                    ForEach(store.agents) { agent in
-                        let selected = store.selectedAgent == agent.name
-                        AgentRow(agent: agent)
-                            .background(selected ? theme.accent.opacity(0.25) : .clear, in: .rect(cornerRadius: 6))
-                            .padding(.horizontal, 6)
-                            .contentShape(.rect)
-                            .onTapGesture { store.select(agent: selected ? nil : agent.name) }
-                    }
-                } header: {
-                    PanelTitle(text: "AGENTS")
+                if store.projects.isEmpty {
+                    agents("AGENTS", store.agents)
+                } else {
+                    agents("AGENTS", store.ownAgents.filter { store.isHere(store.home(agent: $0.name)) })
+                    agents("SHARED BY EVERY PROJECT", store.sharedAgents)
                 }
                 // On the other screens the line has its own view.
-                if let work = store.work, store.screen == .terminal { factory(work) }
+                if store.work != nil, store.screen == .terminal { factory(store.board) }
                 if let kept = store.chat?.dashboards, !kept.isEmpty { dashboards(kept) }
             }
         }
         .sheet(isPresented: $filing) { FileWorkView(store: store) }
+    }
+
+    private func agents(_ title: String, _ agents: [Agent]) -> some View {
+        Section {
+            if agents.isEmpty, !store.projects.isEmpty {
+                Text(store.scope == nil ? "None yet." : "None in this project.")
+                    .font(.system(size: 11)).foregroundStyle(.dim).padding(.horizontal, 12)
+            }
+            ForEach(agents) { agent in
+                let selected = store.selectedAgent == agent.name
+                AgentRow(agent: agent, project: agent.onWork == true ? nil : store.projectTag(store.home(agent: agent.name)))
+                    .background(selected ? theme.accent.opacity(0.25) : .clear, in: .rect(cornerRadius: 6))
+                    .padding(.horizontal, 6)
+                    .contentShape(.rect)
+                    .onTapGesture { store.select(agent: selected ? nil : agent.name) }
+            }
+        } header: {
+            PanelTitle(text: title)
+        }
     }
 
     private var coordinator: some View {
@@ -127,6 +141,8 @@ private struct WorkRow: View {
 private struct AgentRow: View {
     @Environment(\.theme) private var theme
     let agent: Agent
+    /// Its project, where that is not plain.
+    let project: String?
 
     private var waiting: Int { agent.openAsks.count + agent.proposedNotes.count }
 
@@ -145,6 +161,7 @@ private struct AgentRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(agent.name).font(.system(size: 13, weight: .medium))
                 Text(detail).font(.system(size: 11)).foregroundStyle(.dim)
+                if let project { Text(project).font(.system(size: 11)).foregroundStyle(.dim).lineLimit(1) }
             }
             Spacer(minLength: 0)
             if waiting > 0 {

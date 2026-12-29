@@ -23,6 +23,8 @@ struct Agent: Decodable, Sendable, Identifiable {
     let proposedNotes: [ProposedNote]
     /// Waiting for its next run. Nil from a daemon older than the `message` method.
     let messages: [String]?
+    /// One of the factory's own, which works for every project.
+    let onWork: Bool?
 
     var id: String { name }
     var isRetired: Bool { state == "retired" }
