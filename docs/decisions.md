@@ -67,6 +67,14 @@ The owner asked to be able to dismiss them. How it works, below, was chosen whil
 - A dismissed question about factory work leaves the list of what needs you. The work stays at its gate on the board and still takes an answer there. Drop is what ends the work.
 - A failed run needs you until you dismiss it.
 
+## 2026-12-30: marketing and content factories
+
+The owner asked for both. What each makes, below, was chosen while building them and is open to change.
+
+- A factory is a kind of work on the one line, not a line of its own: same stages, gates and answers, other agents.
+- Content makes one finished piece. Marketing makes a campaign: its plan and every piece it needs.
+- What they write ends as files in the repository. Neither publishes or sends anything.
+
 ## 2026-12-30: mail
 
 The owner asked for an email client. How it works, below, was chosen while building it and is open to change.

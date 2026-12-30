@@ -105,3 +105,58 @@ private let report = #"{"address":"colony://local/data/work/3","agent":"factory"
     #expect(rows[2][1].number == 41_200_000)
     #expect(figures.results[1].error == "no")
 }
+
+/// Picking a factory narrows the board, and picking work of another one goes to that one.
+@MainActor
+@Test func theBoardShowsOneFactoryOrAll() throws {
+    let decoder = JSONDecoder()
+    decoder.keyDecodingStrategy = .convertFromSnakeCase
+    let marketing = item(2, "build").replacingOccurrences(of: #""source":null"#, with: #""source":null,"factory":"marketing""#)
+    let store = Store(path: "/nonexistent")
+    store.work = try decoder.decode([WorkItem].self, from: Data("[\(item(1, "plan")),\(marketing)]".utf8))
+    // An older daemon names no factory: that work is software.
+    #expect(store.shown.map(\.madeBy) == [.software, .marketing])
+    store.select(work: 2)
+    #expect(store.factory == nil)
+
+    store.factory = .marketing
+    #expect(store.shown.map(\.id) == [2])
+    store.select(work: 1)
+    #expect(store.factory == .software)
+    #expect(store.shown.map(\.id) == [1])
+    #expect(store.board.count == 2)
+
+    #expect(BoardColumn.build.title(.marketing) == "Write")
+    #expect(BoardColumn.verify.title(.content) == "Review")
+    #expect(BoardColumn.build.title(nil) == "Build")
+}
+
+/// New files read as text; anything that changes a file stays a diff.
+@Test func newFilesReadAsText() {
+    let new = """
+    diff --git a/content/a.md b/content/a.md
+    new file mode 100644
+    index 0000000..1111111
+    --- /dev/null
+    +++ b/content/a.md
+    @@ -0,0 +1,3 @@
+    +# Hello
+    +
+    +++ two pluses
+    diff --git a/b.md b/b.md
+    new file mode 100644
+    --- /dev/null
+    +++ b/b.md
+    @@ -0,0 +1 @@
+    +Bye
+    \\ No newline at end of file
+    """.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+    #expect(WrittenFile.read(new) == [
+        WrittenFile(path: "content/a.md", text: "# Hello\n\n++ two pluses"), WrittenFile(path: "b.md", text: "Bye"),
+    ])
+    let edit = ["diff --git a/c b/c", "index 1..2 100644", "--- a/c", "+++ b/c", "@@ -1 +1 @@", "-x", "+y"]
+    #expect(WrittenFile.read(edit) == nil)
+    #expect(WrittenFile.read(new + edit) == nil)
+    #expect(WrittenFile.read(edit + new) == nil)
+    #expect(WrittenFile.read([]) == nil)
+}

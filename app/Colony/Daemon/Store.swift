@@ -31,6 +31,10 @@ final class Store {
     var agents: [Agent] = []
     /// The factory line. Nil from a daemon older than the `work` method.
     var work: [WorkItem]?
+    /// The factories the daemon has. One or none: there is nothing to pick.
+    private(set) var factories: [Factory] = []
+    /// The factory the board shows. Nil: all of them.
+    var factory: Factory?
     /// Projects and repositories as the daemon last told them. Nil from a daemon without projects.
     /// `projects` is what the app shows.
     var known: Projects?
@@ -174,12 +178,15 @@ final class Store {
     }
 
     /// Files work against a repository. Returns why the daemon refused it, or nil.
-    func file(title: String, brief: String, repo: String) async -> String? {
+    func file(title: String, brief: String, repo: String, factory: Factory = .software) async -> String? {
         guard let client else { return "colonyd is not connected" }
+        var params = ["title": title, "brief": brief, "repo": repo]
+        if factory != .software { params["factory"] = factory.rawValue }
         do {
-            let filed = try await client.request(
-                "file", params: ["title": title, "brief": brief, "repo": repo], as: Filed.self)
+            let filed = try await client.request("file", params: params, as: Filed.self)
             show(project: home(repo: repo))
+            // The new work is not in the list yet, so `select` cannot do this.
+            if self.factory != nil { self.factory = factory }
             select(work: filed.id)
             return nil
         } catch {
@@ -338,11 +345,17 @@ final class Store {
         selectedWork = id
         guard let id else { return }
         screen = .board
-        if let item = work?.first(where: { $0.id == id }) { show(project: home(repo: item.repo)) }
+        if let item = work?.first(where: { $0.id == id }) {
+            show(project: home(repo: item.repo))
+            if factory != nil { factory = item.madeBy }
+        }
     }
 
     /// The factory line of the project picked.
     var board: [WorkItem] { line.filter { isHere(home(repo: $0.repo)) } }
+
+    /// The board, less what other factories make.
+    var shown: [WorkItem] { board.filter { factory == nil || $0.madeBy == factory } }
 
     /// The factory line less what you dropped.
     var line: [WorkItem] {
@@ -441,7 +454,10 @@ final class Store {
         defer { Task { await requests.close(); await stream.close() } }
         let events = try await stream.subscribe()
         client = requests
-        link = .connected(try await requests.request("hello", as: Hello.self))
+        let hello = try await requests.request("hello", as: Hello.self)
+        link = .connected(hello)
+        factories = (hello.factories ?? []).compactMap(Factory.init)
+        if let factory, !factories.contains(factory) { self.factory = nil }
 
         let (changes, changed) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
         let watcher = Task {

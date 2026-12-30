@@ -1,6 +1,6 @@
 # Software factory in Colony: design
 
-Written 2026-12-28. Status: built on branches (`colony/f097-factory` in `colony-shell`, `claude/project-thread-3sycwr` here), not merged, and not yet run on a real model.
+Written 2026-12-28. Marketing and content use this line too: see `2026-12-30-marketing-content-factories-design.md`. Status: built on branches (`colony/f097-factory` in `colony-shell`, `claude/project-thread-3sycwr` here), not merged, and not yet run on a real model.
 
 ## Intent
 
