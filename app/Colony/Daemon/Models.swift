@@ -7,6 +7,8 @@ struct Hello: Decodable, Sendable {
     let `protocol`: Int
     let pid: Int
     let viewport: String?
+    /// The kinds of work it takes. Nil from a daemon with only the software factory.
+    let factories: [String]?
 }
 
 struct Agent: Decodable, Sendable, Identifiable {
@@ -35,6 +37,33 @@ struct Agent: Decodable, Sendable, Identifiable {
     }
 }
 
+/// Which factory makes a piece of work.
+enum Factory: String, CaseIterable, Sendable, Identifiable {
+    case software, marketing, content
+
+    var id: Self { self }
+    var name: String { rawValue.capitalized }
+    /// It makes text to read, not a change to code.
+    var writes: Bool { self != .software }
+    /// What its worker is called.
+    var maker: String { writes ? "writer" : "builder" }
+    /// What to type to file work for it.
+    var prompt: String {
+        switch self {
+        case .software: "What to change"
+        case .marketing: "What to promote, and to whom"
+        case .content: "What to write, and for whom"
+        }
+    }
+    var makes: String {
+        switch self {
+        case .software: "Changes the code."
+        case .marketing: "Writes a campaign: a plan and every piece it needs. Nothing is published or sent."
+        case .content: "Writes one finished piece, such as an article or a guide. Nothing is published."
+        }
+    }
+}
+
 /// A piece of work on the factory line.
 struct WorkItem: Decodable, Sendable, Identifiable {
     let id: Int
@@ -45,6 +74,8 @@ struct WorkItem: Decodable, Sendable, Identifiable {
     let base: String
     /// Where the scout found it, such as issue#12. Nil: a person filed it.
     let source: String?
+    /// Nil from a daemon with only the software factory. See `madeBy`.
+    let factory: String?
     let branch: String
     /// staged, plan, plan_gate, build, verify, merge_gate, merge, stuck, merged or dropped.
     let state: String
@@ -64,6 +95,7 @@ struct WorkItem: Decodable, Sendable, Identifiable {
     let rank: Int?
     let history: [Step]
 
+    var madeBy: Factory { factory.flatMap(Factory.init) ?? .software }
     var isFinished: Bool { state == "merged" || state == "dropped" }
     /// "plan gate · you", "build · factory-builder", "verify".
     var detail: String {
@@ -154,6 +186,11 @@ enum BoardColumn: String, CaseIterable, Identifiable {
     case verify = "Verify", merge = "You merge", merged = "Merged"
 
     var id: Self { self }
+    /// Its heading, where a factory that writes has its own words for two stages.
+    func title(_ factory: Factory?) -> String {
+        guard factory?.writes == true else { return rawValue }
+        return self == .build ? "Write" : self == .verify ? "Review" : rawValue
+    }
     /// A decision of yours, not a station.
     var isGate: Bool { self == .approve || self == .merge }
 
@@ -165,6 +202,45 @@ enum BoardColumn: String, CaseIterable, Identifiable {
         if self == .merged { return Array(mine.sorted { $0.id > $1.id }.prefix(20)) }
         func rank(_ item: WorkItem) -> Int { item.ask != nil ? 0 : item.active != nil ? 1 : 2 }
         return mine.sorted { (rank($0), $0.rank ?? .max, $0.id) < (rank($1), $1.rank ?? .max, $1.id) }
+    }
+}
+
+/// A file as it reads, taken from the diff that adds it.
+struct WrittenFile: Equatable, Identifiable {
+    let path: String
+    let text: String
+    var id: String { path }
+
+    /// Nil unless the diff only adds text files: then the diff itself says more.
+    static func read(_ diff: [String]) -> [WrittenFile]? {
+        var files: [WrittenFile] = []
+        var path: String?
+        var isNew = false, inText = false
+        var text: [Substring] = []
+        /// Closes the file being read. False when it was not a new text file.
+        func close() -> Bool {
+            guard let name = path else { return false }
+            files.append(WrittenFile(path: name, text: text.joined(separator: "\n")))
+            return true
+        }
+        for (index, line) in diff.enumerated() {
+            if line.hasPrefix("diff --git ") {
+                guard index == 0 || close() else { return nil }
+                (path, isNew, inText, text) = (nil, false, false, [])
+            } else if !inText {
+                if line.hasPrefix("new file mode") { isNew = true }
+                if line.hasPrefix("+++ b/"), isNew { path = String(line.dropFirst(6)) }
+                if line.hasPrefix("@@") {
+                    guard path != nil else { return nil }
+                    inText = true
+                }
+            } else if line.hasPrefix("+") {
+                text.append(line.dropFirst())
+            } else if !line.isEmpty, !line.hasPrefix("\\") {
+                return nil
+            }
+        }
+        return close() ? files : nil
     }
 }
 
