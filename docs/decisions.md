@@ -66,3 +66,11 @@ The owner asked to be able to dismiss them. How it works, below, was chosen whil
 - A parked run whose asks are all dismissed ends without a model call, and the agent's next run is told which questions were dismissed. If it got an answer to another ask it goes on, and is told which one was dismissed.
 - A dismissed question about factory work leaves the list of what needs you. The work stays at its gate on the board and still takes an answer there. Drop is what ends the work.
 - A failed run needs you until you dismiss it.
+
+## 2026-12-30: mail
+
+The owner asked for an email client. How it works, below, was chosen while building it and is open to change.
+
+- It is a screen in the app, and the daemon does the syncing and sending. The app still contacts no host.
+- Mail never enters the log. It has a private database of its own.
+- No agent or model is given mail. That would be a decision of its own.

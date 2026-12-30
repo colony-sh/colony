@@ -53,7 +53,8 @@ struct ContentView: View {
                 AgentsView(store: store).frame(width: 220)
                 Divider()
                 VStack(spacing: 0) {
-                    if store.scope != nil {
+                    // Mail is yours, not a project's.
+                    if store.scope != nil, store.screen != .mail || store.showsProject {
                         ProjectBar(store: store)
                         Divider()
                     }
@@ -104,9 +105,11 @@ struct ContentView: View {
                 BoardView(store: store).background(theme.background)
             } else if store.screen == .coordinator {
                 CoordinatorView(store: store).background(theme.background)
+            } else if store.screen == .mail {
+                MailView(mail: store.mail).background(theme.background)
             }
         }
-        .overlay(alignment: .bottom) { if let undo = store.undo { UndoBar(undo: undo) } }
+        .overlay(alignment: .bottom) { if let undo = store.undo ?? store.mail.undo { UndoBar(undo: undo) } }
     }
 
     private var terminal: some View {

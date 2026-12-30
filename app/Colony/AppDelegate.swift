@@ -15,6 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         store.onNewAsks = { [weak self] asks in self?.notify(asks) }
         store.onClosedAsks = { asks in center.removeDeliveredNotifications(withIdentifiers: asks) }
         Task { await store.connect() }
+        Task { await store.mail.connect() }
         #if DEBUG
         // Lets a check show the evidence pane or the command bar without pressing keys.
         let env = ProcessInfo.processInfo.environment
