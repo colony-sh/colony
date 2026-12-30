@@ -29,6 +29,9 @@ private let me = Mail.Person(name: "", email: "Ann@x.com")
     #expect(reply.body.hasSuffix("> Noon?\n>> earlier\n"))
     #expect(Mail.answer(.replyAll, asked, mine: ["ann@x.com"]).cc == "\"Li, Cy\" <cy@x.com>")
 
+    let sent = try message(from: bob, to: [me], text: "Noon?\r\n\r\nBob\r\n")
+    #expect(Mail.answer(.reply, sent, mine: []).body.hasSuffix("wrote:\n> Noon?\n> \n> Bob\n"))
+
     let list = Mail.Person(name: "", email: "list@x.com")
     #expect(Mail.answer(.reply, try message(from: bob, to: [me], replyTo: [list]), mine: ["ann@x.com"]).to == "list@x.com")
     #expect(Mail.answer(.reply, try message(from: me, to: [bob], subject: "RE: Lunch"), mine: ["ann@x.com"]).to == "Bob <bob@x.com>")
@@ -63,26 +66,8 @@ private let me = Mail.Person(name: "", email: "Ann@x.com")
 /// The list, an archive you take back and one you do not, against a daemon that keeps count.
 @MainActor
 @Test func archivingCanBeTakenBack() async throws {
-    let path = NSTemporaryDirectory() + "mail-\(UUID().uuidString.prefix(8)).sock"
     let asked = Asked()
-    try FakeDaemon.start(path: path) { peer in
-        FakeDaemon.serveLines(peer) { id, method in
-            asked.add(method)
-            let result: String
-            switch method {
-            case "mail_wait":
-                if asked.count("mail_wait") > 1 { Thread.sleep(forTimeInterval: 5) }
-                result = #"{"version":1}"#
-            case "mail_accounts": result = #"{"accounts":[{"id":1,"email":"ann@x.com","name":"Ann","error":null,"synced_at":1}],"providers":[]}"#
-            case "mail_threads":
-                result = #"{"unread":1,"threads":[{"account":1,"thread":"a","subject":"Lunch","snippet":"","people":["Bob"],"to":[],"date":0,"unread":false,"starred":false,"files":false,"count":1,"in_inbox":true}]}"#
-            case "mail_drafts": result = #"{"drafts":[]}"#
-            case "mail_thread": result = #"{"messages":[]}"#
-            default: result = "{}"
-            }
-            return #"{"id":\#(id),"result":\#(result)}"#
-        }
-    }
+    let path = try mailDaemon(asked)
     let mail = Mail(path: path)
     let following = Task { await mail.connect() }
     defer { following.cancel() }
@@ -100,6 +85,49 @@ private let me = Mail.Person(name: "", email: "Ann@x.com")
     mail.leave(id, "archive", after: .milliseconds(50))
     try await Task.sleep(for: .milliseconds(500))
     #expect(asked.count("mail_act") == 1)
+}
+
+/// A sent message you take back is open again, as you wrote it.
+@MainActor
+@Test func aSentMessageCanBeTakenBack() async throws {
+    let asked = Asked()
+    let mail = Mail(path: try mailDaemon(asked))
+    let following = Task { await mail.connect() }
+    defer { following.cancel() }
+    for _ in 0..<100 where mail.accounts.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+
+    mail.write(Mail.Letter(to: "bob@x.com", body: "Noon?"))
+    for _ in 0..<100 where mail.writing == nil { try await Task.sleep(for: .milliseconds(20)) }
+    await mail.send()
+    #expect(mail.writing == nil)
+    mail.undo?.run()
+    for _ in 0..<100 where mail.writing == nil { try await Task.sleep(for: .milliseconds(20)) }
+    #expect(mail.writing?.draft == 7 && mail.writing?.letter.body == "Noon?")
+    #expect(asked.count("mail_unsend") == 1 && mail.undo == nil)
+}
+
+private func mailDaemon(_ asked: Asked) throws -> String {
+    let path = NSTemporaryDirectory() + "mail-\(UUID().uuidString.prefix(8)).sock"
+    try FakeDaemon.start(path: path) { peer in
+        FakeDaemon.serveLines(peer) { id, method in
+            asked.add(method)
+            let result: String
+            switch method {
+            case "mail_wait":
+                if asked.count("mail_wait") > 1 { Thread.sleep(forTimeInterval: 5) }
+                result = #"{"version":1}"#
+            case "mail_accounts": result = #"{"accounts":[{"id":1,"email":"ann@x.com","name":"Ann","error":null,"synced_at":1}],"providers":[]}"#
+            case "mail_threads":
+                result = #"{"unread":1,"threads":[{"account":1,"thread":"a","subject":"Lunch","snippet":"","people":["Bob"],"to":[],"date":0,"unread":false,"starred":false,"files":false,"count":1,"in_inbox":true}]}"#
+            case "mail_drafts": result = #"{"drafts":[]}"#
+            case "mail_save_draft": result = #"{"id":7}"#
+            case "mail_thread": result = #"{"messages":[]}"#
+            default: result = "{}"
+            }
+            return #"{"id":\#(id),"result":\#(result)}"#
+        }
+    }
+    return path
 }
 
 private final class Asked: @unchecked Sendable {

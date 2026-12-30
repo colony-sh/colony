@@ -89,6 +89,8 @@ final class Mail {
         let attachments: [File]
 
         var when: Date { Date(timeIntervalSince1970: date / 1000) }
+        /// Mail ends its lines with \r\n, which is one character in Swift and not a \n.
+        var plain: String { text.replacing("\r\n", with: "\n") }
     }
 
     struct Letter: Codable, Equatable, Sendable {
@@ -135,6 +137,7 @@ final class Mail {
 
     /// What you are writing now.
     struct Writing: Equatable {
+        let id = UUID()
         /// Nil until it was first saved.
         var draft: Int64?
         var account: Int64
@@ -167,7 +170,7 @@ final class Mail {
     /// Archived or put in the trash, and not yet sent: see `leave`.
     private(set) var leaving: (id: ThreadID, action: String)?
     /// On its way out, and can still be taken back.
-    private(set) var going: Int64?
+    private(set) var going: Writing?
 
     private var all: [Conversation] = []
     private var client: ADEClient?
@@ -234,7 +237,7 @@ final class Mail {
             all = l.threads
             unread = l.unread
             self.drafts = d.drafts
-            if let going, let back = d.drafts.first(where: { $0.id == going }), back.stage == "draft" {
+            if let going, let back = d.drafts.first(where: { $0.id == going.draft }), back.stage == "draft" {
                 // The server refused it, or you took it back elsewhere.
                 self.going = nil
                 error = back.error
@@ -390,7 +393,7 @@ final class Mail {
         if kind == .forward {
             letter.subject = prefixed("Fwd: ", message.subject)
             letter.body = "\n\n---------- Forwarded message ----------\nFrom: \(message.from.line)\nDate: \(day)\n"
-                + "Subject: \(message.subject)\nTo: \(line(message.to))\n\n\(message.text)"
+                + "Subject: \(message.subject)\nTo: \(line(message.to))\n\n\(message.plain)"
             return letter
         }
         // An answer to what you wrote yourself goes to whom you wrote it.
@@ -403,7 +406,7 @@ final class Mail {
         letter.subject = prefixed("Re: ", message.subject)
         letter.inReplyTo = message.messageId.isEmpty ? nil : message.messageId
         letter.references = message.references + (message.messageId.isEmpty ? [] : [message.messageId])
-        let quoted = message.text.trimmingCharacters(in: .newlines).split(separator: "\n", omittingEmptySubsequences: false)
+        let quoted = message.plain.trimmingCharacters(in: .newlines).split(separator: "\n", omittingEmptySubsequences: false)
             .map { $0.hasPrefix(">") ? ">\($0)" : "> \($0)" }.joined(separator: "\n")
         letter.body = "\n\nOn \(day), \(message.from.shown) wrote:\n\(quoted)\n"
         return letter
@@ -447,24 +450,24 @@ final class Mail {
 
     /// It goes ten seconds from now. On an error the letter stays open.
     func send() async {
-        guard await saveDraft(), let id = writing?.draft else { return }
+        guard await saveDraft(), let sent = writing, let id = sent.draft else { return }
         guard await tell("mail_send", ["id": id]) else { return }
         writing = nil
-        going = id
+        going = sent
         goingTimer?.cancel()
         goingTimer = Task {
             // One second less than the daemon gives, so that Undo is never too late.
             try? await Task.sleep(for: .seconds(9))
-            if !Task.isCancelled, going == id { going = nil }
+            if !Task.isCancelled, going?.id == sent.id { going = nil }
         }
     }
 
-    func unsend(_ id: Int64) {
+    func unsend(_ sent: Writing) {
         going = nil
         Task {
-            guard await tell("mail_unsend", ["id": id]) else { return }
-            await load()
-            if let draft = drafts.first(where: { $0.id == id }) { open(draft) }
+            guard let id = sent.draft, await tell("mail_unsend", ["id": id]) else { return }
+            await keepDraft()
+            writing = sent
         }
     }
 

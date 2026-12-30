@@ -77,9 +77,7 @@ private struct MessageCard: View {
             Button(action: toggle) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(message.from.shown).fontWeight(.semibold)
-                    // The address too: a name can be anything.
-                    if open, !message.from.name.isEmpty { Text(message.from.email).foregroundStyle(.dim) }
-                    if !open { Text(message.text.prefix(200).replacing("\n", with: " ")).foregroundStyle(.dim) }
+                    if !open { Text(message.plain.prefix(200).replacing("\n", with: " ")).foregroundStyle(.dim) }
                     Spacer(minLength: 8)
                     Text(message.when.formatted(date: .abbreviated, time: .shortened)).foregroundStyle(.dim).fixedSize()
                 }
@@ -89,7 +87,9 @@ private struct MessageCard: View {
             .buttonStyle(.plain)
             .accessibilityHint(open ? "Closes this message" : "Opens this message")
             if open {
-                Text("To " + (message.to + message.cc).map(\.shown).joined(separator: ", "))
+                // The address too: a name can be anything.
+                Text((message.from.name.isEmpty ? "To " : "\(message.from.email) to ")
+                    + (message.to + message.cc).map(\.shown).joined(separator: ", "))
                     .font(.system(size: 12)).foregroundStyle(.dim).lineLimit(3)
                 content
                 if !message.attachments.isEmpty { files }
@@ -185,14 +185,15 @@ struct MailHTML: NSViewRepresentable {
     let html: String
     @Binding var height: CGFloat
 
-    static let policy = "default-src 'none'; img-src data:; style-src 'unsafe-inline'"
+    nonisolated static let policy = "default-src 'none'; img-src data:; style-src 'unsafe-inline'"
 
-    static func page(_ html: String) -> String {
+    nonisolated static func page(_ html: String) -> String {
         """
         <!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="\(policy)">
         <meta name="color-scheme" content="light"><style>
-        html{background:#fff;color:#1d1d1f} body{margin:14px;font:13px -apple-system,sans-serif;overflow-wrap:anywhere}
+        html{background:#fff;color:#1d1d1f;overflow:auto hidden} body{margin:14px;font:13px -apple-system,sans-serif;overflow-wrap:anywhere}
         img,table{max-width:100%} img{height:auto} pre{white-space:pre-wrap}
+        @media(max-width:640px){table,td,th{width:auto!important}}
         blockquote{margin:0 0 0 8px;padding-left:10px;border-left:2px solid #ccc}
         </style></head><body>\(html)</body></html>
         """
@@ -238,11 +239,21 @@ struct MailHTML: NSViewRepresentable {
         private var height: Binding<CGFloat>
         init(height: Binding<CGFloat>) { self.height = height }
 
-        func measure(_ view: WKWebView) {
-            // The app's own script, which the page's settings do not stop.
-            view.evaluateJavaScript("document.body ? document.body.getBoundingClientRect().height + 28 : 0") { [height] value, _ in
-                guard let new = value as? Double, new > 0, abs(new - height.wrappedValue) > 1 else { return }
-                height.wrappedValue = min(new, 20_000)
+        func measure(_ view: WKWebView, tries: Int = 20) {
+            // The app's own script, which the page's settings do not stop. The last part is a scrollbar's height.
+            let script = "document.body ? [innerWidth, document.body.getBoundingClientRect().height + 28"
+                + " + innerHeight - document.documentElement.clientHeight] : []"
+            view.evaluateJavaScript(script) { [weak self, weak view] value, _ in
+                guard let self, let view, let found = value as? [Double], found.count == 2 else { return }
+                // The page hears of a new width a little later than the view.
+                if abs(found[0] - view.bounds.width) > 1, tries > 0 {
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(50))
+                        self.measure(view, tries: tries - 1)
+                    }
+                } else if abs(found[1] - height.wrappedValue) > 1 {
+                    height.wrappedValue = min(found[1], 20_000)
+                }
             }
         }
 

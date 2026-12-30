@@ -7,6 +7,7 @@ struct MailCompose: View {
     @State private var showsCopies = false
     @State private var picksFiles = false
     @State private var sending = false
+    @State private var selection: TextSelection?
     @FocusState private var focus: Field?
 
     private enum Field { case to, cc, bcc, subject, body }
@@ -50,7 +51,7 @@ struct MailCompose: View {
                 line("Bcc") { field("Bcc", letter.bcc, .bcc) }
             }
             line("Subject") { field("Subject", letter.subject, .subject) }
-            TextEditor(text: letter.body)
+            TextEditor(text: letter.body, selection: $selection)
                 .font(.system(size: 14))
                 .scrollContentBackground(.hidden)
                 .focused($focus, equals: .body)
@@ -62,7 +63,11 @@ struct MailCompose: View {
         .fileImporter(isPresented: $picksFiles, allowedContentTypes: [.data], allowsMultipleSelection: true) { picked in
             if case .success(let files) = picked { mail.attach(files) }
         }
-        .onAppear { focus = letter.wrappedValue.to.isEmpty ? .to : .body }
+        .onAppear {
+            focus = letter.wrappedValue.to.isEmpty ? .to : .body
+            // An answer goes above what it quotes.
+            selection = TextSelection(insertionPoint: letter.wrappedValue.body.startIndex)
+        }
         .onExitCommand { Task { await mail.keepDraft() } }
         // Saves a second after you stop typing.
         .task(id: mail.writing?.letter) {

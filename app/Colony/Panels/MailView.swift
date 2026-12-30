@@ -19,16 +19,16 @@ struct MailView: View {
                     Divider()
                     detail.frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
+                // Else the hidden terminal keeps the keyboard.
+                .onAppear { listFocused = true }
             }
         }
-        // Else the hidden terminal keeps the keyboard.
-        .onAppear { listFocused = true }
         .onChange(of: mail.writing == nil) { _, closed in if closed { listFocused = true } }
     }
 
     @ViewBuilder private var detail: some View {
-        if mail.writing != nil {
-            MailCompose(mail: mail)
+        if let writing = mail.writing {
+            MailCompose(mail: mail).id(writing.id)
         } else if let conversation = mail.current, !mail.messages.isEmpty {
             ConversationView(conversation: conversation, mail: mail).id(conversation.id)
         } else {
@@ -140,7 +140,7 @@ struct MailView: View {
     }
 
     private func handle(_ press: KeyPress) -> KeyPress.Result {
-        guard press.modifiers.subtracting([.shift, .numericPad, .function]).isEmpty else { return .ignored }
+        guard press.modifiers.isDisjoint(with: [.command, .control, .option]) else { return .ignored }
         switch (press.key, press.characters) {
         case (.downArrow, _), (_, "j"): mail.move(1)
         case (.upArrow, _), (_, "k"): mail.move(-1)
