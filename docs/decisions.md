@@ -74,3 +74,11 @@ The owner asked for both. What each makes, below, was chosen while building them
 - A factory is a kind of work on the one line, not a line of its own: same stages, gates and answers, other agents.
 - Content makes one finished piece. Marketing makes a campaign: its plan and every piece it needs.
 - What they write ends as files in the repository. Neither publishes or sends anything.
+
+## 2026-12-30: mail
+
+The owner asked for an email client. How it works, below, was chosen while building it and is open to change.
+
+- It is a screen in the app, and the daemon does the syncing and sending. The app still contacts no host.
+- Mail never enters the log. It has a private database of its own.
+- No agent or model is given mail. That would be a decision of its own.

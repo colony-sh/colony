@@ -19,7 +19,7 @@ final class Store {
 
     /// The full-size views the header switches between.
     enum Screen: String, CaseIterable {
-        case coordinator = "Coordinator", board = "Board", terminal = "Terminal"
+        case coordinator = "Coordinator", board = "Board", mail = "Mail", terminal = "Terminal"
     }
 
     var link: Link = .connecting
@@ -83,6 +83,7 @@ final class Store {
     /// Why the last control (pause, run now, a message...) was refused.
     var controlError: String?
     let mirror = Mirror()
+    let mail: Mail
 
     /// New asks after the first snapshot. The app uses it for notifications.
     @ObservationIgnored var onNewAsks: (([OpenAsk]) -> Void)?
@@ -99,6 +100,7 @@ final class Store {
 
     init(path: String = ADEClient.defaultPath, defaults: UserDefaults = .standard) {
         self.path = path
+        mail = Mail(path: path)
         self.defaults = defaults
         picked = (defaults.object(forKey: "project") as? NSNumber)?.int64Value
     }
@@ -194,7 +196,14 @@ final class Store {
 
     /// The screens this daemon has something for.
     var screens: [Screen] {
-        Screen.allCases.filter { $0 == .terminal || (work != nil && ($0 == .board || chat != nil)) }
+        Screen.allCases.filter { screen in
+            switch screen {
+            case .terminal: true
+            case .mail: mail.available
+            case .board: work != nil
+            case .coordinator: work != nil && chat != nil
+            }
+        }
     }
 
     /// Says something to the coordinator, about the project picked. True when the daemon took it.
