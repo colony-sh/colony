@@ -8,7 +8,7 @@ struct BoardView: View {
     @State private var revising = false
     @FocusState private var focused: Bool
 
-    private var selected: WorkItem? { store.board.first { $0.id == store.selectedWork } }
+    private var selected: WorkItem? { store.shown.first { $0.id == store.selectedWork } }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -19,6 +19,7 @@ struct BoardView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
+                if store.factories.count > 1 { FactoryPicker(store: store) }
                 FilingBar(store: store)
                 Divider()
                 columns
@@ -41,7 +42,7 @@ struct BoardView: View {
     }
 
     private var columns: some View {
-        let work = store.board
+        let work = store.shown
         let shown = BoardColumn.allCases.map { (column: $0, items: $0.items(work)) }
         // An empty stage shrinks, and a decision that waits gets more room.
         let shares = shown.map { $0.items.isEmpty ? 0.6 : $0.column.isGate ? 1.25 : 1.0 }
@@ -64,7 +65,7 @@ struct BoardView: View {
         VStack(spacing: 0) {
             HStack(spacing: 7) {
                 StateDot(state: state(of: items), gate: column.isGate, hollow: items.isEmpty)
-                Text(column.rawValue).foregroundStyle(column.isGate ? theme.needsYou : theme.ink)
+                Text(column.title(store.factory)).foregroundStyle(column.isGate ? theme.needsYou : theme.ink)
                 Spacer(minLength: 0)
                 if !items.isEmpty { Text("\(items.count)").foregroundStyle(.dim) }
             }
@@ -110,10 +111,36 @@ struct BoardView: View {
     }
 
     private func move(_ step: Int) {
-        let order = WorkItem.board(store.board, finished: 0).map(\.id)
+        let order = WorkItem.board(store.shown, finished: 0).map(\.id)
         guard !order.isEmpty else { return }
         let index = store.selectedWork.flatMap { order.firstIndex(of: $0) } ?? (step > 0 ? -1 : order.count)
         store.select(work: order[min(max(index + step, 0), order.count - 1)])
+    }
+}
+
+/// Picks the factory the board shows. Each says how much waits for you in it, so nothing
+/// that needs you hides behind the one picked.
+private struct FactoryPicker: View {
+    @Bindable var store: Store
+
+    var body: some View {
+        Picker("Factory", selection: $store.factory) {
+            Text(label("All", store.board)).tag(Factory?.none)
+            ForEach(store.factories) { factory in
+                Text(label(factory.name, store.board.filter { $0.madeBy == factory })).tag(Optional(factory))
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16)
+        .padding(.top, 10)
+    }
+
+    private func label(_ name: String, _ work: [WorkItem]) -> String {
+        let waiting = work.filter { $0.ask != nil && $0.state != "staged" }.count
+        return waiting == 0 ? name : "\(name) · \(waiting) for you"
     }
 }
 
@@ -129,7 +156,7 @@ private struct WorkCard: View {
             Button { store.select(work: selected ? nil : work.id) } label: {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(work.title).font(.system(size: 13, weight: .medium)).lineLimit(4)
-                    Text([work.sourceName ?? "#\(work.id)", work.repoName, store.projectTag(store.home(repo: work.repo))].compactMap { $0 }.joined(separator: " · "))
+                    Text([work.sourceName ?? "#\(work.id)", store.factory == nil && work.madeBy.writes ? work.madeBy.name : nil, work.repoName, store.projectTag(store.home(repo: work.repo))].compactMap { $0 }.joined(separator: " · "))
                         .font(.system(size: 11)).foregroundStyle(.dim)
                     if !work.fact.isEmpty {
                         Text(work.fact).font(.system(size: 11)).foregroundStyle(work.colorState == "waiting" ? theme.dim : theme.color(work.colorState))
@@ -173,6 +200,8 @@ private struct FilingBar: View {
     @Environment(\.theme) private var theme
     @State private var title = ""
     @State private var repo: String?
+    /// Which factory gets it while the board shows all of them.
+    @State private var other: Factory = .software
     @State private var sending = false
     @State private var error: String?
     @State private var detailing = false
@@ -182,7 +211,15 @@ private struct FilingBar: View {
         let chosen = repo.flatMap { repos.contains($0) ? $0 : nil } ?? repos.first
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                TextField(store.chat == nil ? "File work" : "File work, or ask the coordinator", text: $title)
+                if store.factory == nil, store.factories.count > 1 {
+                    Picker("Factory", selection: $other) {
+                        ForEach(store.factories) { Text($0.name).tag($0) }
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                    .help(other.makes)
+                }
+                TextField(store.factories.count > 1 ? factory.prompt : store.chat == nil ? "File work" : "File work, or ask the coordinator", text: $title)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit { file(chosen) }
                 if repos.count > 1 {
@@ -210,9 +247,10 @@ private struct FilingBar: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
-        .sheet(isPresented: $detailing) { FileWorkView(store: store) }
+        .sheet(isPresented: $detailing) { FileWorkView(store: store, factory: factory) }
     }
 
+    private var factory: Factory { store.factory ?? other }
     private var ready: Bool { !sending && !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     /// Says what you typed, or opens the conversation.
@@ -231,7 +269,7 @@ private struct FilingBar: View {
         guard let repo else { return detailing = true }
         sending = true
         Task {
-            error = await store.file(title: title, brief: "", repo: repo)
+            error = await store.file(title: title, brief: "", repo: repo, factory: factory)
             sending = false
             if error == nil { title = "" }
         }

@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 extension WorkItem {
@@ -34,7 +35,7 @@ struct WorkDetails: View {
             ScrollView { standing }.frame(maxWidth: 340)
             VStack(alignment: .leading, spacing: 10) {
                 Picker("Show", selection: $tab) {
-                    ForEach(Tab.allCases, id: \.self) { Text($0.rawValue) }
+                    ForEach(Tab.allCases, id: \.self) { Text($0 == .diff && work.madeBy.writes ? "Text" : $0.rawValue) }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
@@ -73,7 +74,7 @@ struct WorkDetails: View {
             } else {
                 HStack(spacing: 8) {
                     StateDot(state: work.colorState)
-                    Text(work.isFinished ? work.detail.capitalized : "\(work.column?.rawValue ?? ""): \(work.fact.lowercased())")
+                    Text(work.isFinished ? work.detail.capitalized : "\(work.column?.title(work.madeBy) ?? ""): \(work.fact.lowercased())")
                         .font(.system(size: 13))
                 }
                 .padding(12)
@@ -93,7 +94,7 @@ struct WorkDetails: View {
     /// staged item's its brief: both are beside it.
     private var evidence: String {
         switch work.state {
-        case "plan_gate": "The builder starts when you approve. It gets the spec and the checks, not the scenarios."
+        case "plan_gate": "The \(work.madeBy.maker) starts when you approve. It gets the spec and the checks, not the scenarios."
         case "staged": "Nothing runs until you start it."
         default: (store.needsYou + store.feed).first { $0.address == work.address }?.body ?? ""
         }
@@ -163,11 +164,13 @@ struct WorkDetails: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         case .diff:
-            if let diff, diff.error == nil {
+            if work.madeBy.writes, let diff, diff.error == nil, let files = WrittenFile.read(diff.lines) {
+                ScrollView { written(files) }
+            } else if let diff, diff.error == nil {
                 ScrollView([.vertical, .horizontal]) { EvidenceLines(opened: diff).padding(8) }
                     .background(theme.background, in: .rect(cornerRadius: 8))
             } else {
-                Text(work.hasDiff ? diff?.error ?? "Loading…" : "Nothing built yet.")
+                Text(work.hasDiff ? diff?.error ?? "Loading…" : work.madeBy.writes ? "Nothing written yet." : "Nothing built yet.")
                     .font(.system(size: 13)).foregroundStyle(.dim)
             }
         case .history:
@@ -186,11 +189,34 @@ struct WorkDetails: View {
         }
     }
 
+    /// The new files as a reader gets them, each ready to copy to where it goes out.
+    private func written(_ files: [WrittenFile]) -> some View {
+        VStack(alignment: .leading, spacing: 18) {
+            ForEach(files) { file in
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text(file.path).font(.system(size: 11, weight: .semibold)).foregroundStyle(.dim)
+                        Button("Copy") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(file.text, forType: .string)
+                        }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 11))
+                        .foregroundStyle(theme.link)
+                        .accessibilityLabel("Copy \(file.path)")
+                    }
+                    Text(file.text).font(.system(size: 13)).lineSpacing(3).textSelection(.enabled)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     private func proof(_ plan: WorkItem.Plan) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Checks, run by the daemon").font(.system(size: 11, weight: .semibold)).foregroundStyle(.dim)
             ForEach(plan.checks, id: \.self) { mark($0, passed: work.checksPassed, mono: true) }
-            Text("Scenarios, hidden from the builder").font(.system(size: 11, weight: .semibold)).foregroundStyle(.dim)
+            Text("Scenarios, hidden from the \(work.madeBy.maker)").font(.system(size: 11, weight: .semibold)).foregroundStyle(.dim)
                 .padding(.top, 8)
             ForEach(plan.scenarios, id: \.self) { mark($0, passed: work.scenariosPassed, mono: false) }
         }
@@ -244,6 +270,7 @@ struct Pill: ButtonStyle {
 /// refuses it.
 struct FileWorkView: View {
     let store: Store
+    @State var factory: Factory = .software
     @Environment(\.dismiss) private var dismiss
     @Environment(\.theme) private var theme
     @State private var title = ""
@@ -260,7 +287,15 @@ struct FileWorkView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("File work").font(.system(size: 13, weight: .semibold))
-            TextField("What to do", text: $title)
+            if store.factories.count > 1 {
+                Picker("Factory", selection: $factory) {
+                    ForEach(store.factories) { Text($0.name).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                Text(factory.makes).font(.system(size: 11)).foregroundStyle(.dim)
+            }
+            TextField(factory.prompt, text: $title)
             TextField("Details for the planner (optional)", text: $brief, axis: .vertical).lineLimit(4...10)
             HStack {
                 TextField("Repository folder", text: $repo)
@@ -288,7 +323,7 @@ struct FileWorkView: View {
     private func file() {
         sending = true
         Task {
-            error = await store.file(title: title, brief: brief, repo: (repo as NSString).expandingTildeInPath)
+            error = await store.file(title: title, brief: brief, repo: (repo as NSString).expandingTildeInPath, factory: factory)
             sending = false
             if error == nil { dismiss() }
         }
