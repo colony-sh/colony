@@ -21,11 +21,12 @@ struct BoardView: View {
             } else {
                 let place = store.place.flatMap { $0.can ? $0 : nil }
                 if store.factories.count > 1 || place != nil {
-                    HStack {
-                        if store.factories.count > 1 { FactoryPicker(store: store) }
-                        Spacer(minLength: 0)
-                        if let place { PlacePicker(store: store, place: place) }
+                    // Under each other in a narrow window, which this row would else push out.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 12) { pickers(place, apart: true) }
+                        VStack(alignment: .leading, spacing: 8) { pickers(place, apart: false) }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16)
                     .padding(.top, 10)
                 }
@@ -48,6 +49,12 @@ struct BoardView: View {
         .onAppear { focused = true }
         .onChange(of: store.selectedWork) { revising = false }
         .onKeyPress { press in handle(press) }
+    }
+
+    @ViewBuilder private func pickers(_ place: Place?, apart: Bool) -> some View {
+        if store.factories.count > 1 { FactoryPicker(store: store) }
+        if apart { Spacer(minLength: 0) }
+        if let place { PlacePicker(store: store, place: place) }
     }
 
     private var columns: some View {
