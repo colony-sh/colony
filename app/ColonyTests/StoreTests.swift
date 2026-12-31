@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import Colony
 
@@ -15,7 +16,7 @@ private let askAddress = "colony://local/agent/a/run/1/ask/1"
             switch method {
             case "subscribe": #"{"id":\#(id),"result":{"subscribed":true,"after":0}}"#
             case "hello": #"{"id":\#(id),"result":{"protocol":1,"pid":1}}"#
-            case "projects": #"{"id":\#(id),"error":"unknown method 'projects'"}"#
+            case "projects", "place": #"{"id":\#(id),"error":"unknown method 'projects'"}"#
             case "agents", "work": #"{"id":\#(id),"result":[]}"#
             case "chat": #"{"id":\#(id),"result":{"messages":[],"directions":[],"dashboards":[],"thinking":false}}"#
             case "feed": #"{"id":\#(id),"result":{"needs_you":[\#(report)],"feed":[]}}"#
@@ -53,7 +54,7 @@ private let askAddress = "colony://local/agent/a/run/1/ask/1"
             switch method {
             case "subscribe": #"{"id":\#(id),"result":{"subscribed":true,"after":0}}"#
             case "hello": #"{"id":\#(id),"result":{"protocol":1,"pid":1}}"#
-            case "projects": #"{"id":\#(id),"error":"unknown method 'projects'"}"#
+            case "projects", "place": #"{"id":\#(id),"error":"unknown method 'projects'"}"#
             case "agents", "work": #"{"id":\#(id),"result":[]}"#
             case "chat": #"{"id":\#(id),"result":{"messages":[],"directions":[],"dashboards":[],"thinking":false}}"#
             case "feed": #"{"id":\#(id),"result":{"needs_you":[\#(asks),\#(failure)],"feed":[]}}"#
@@ -102,7 +103,7 @@ private let askAddress = "colony://local/agent/a/run/1/ask/1"
             switch method {
             case "subscribe": #"{"id":\#(id),"result":{"subscribed":true,"after":0}}"#
             case "hello": #"{"id":\#(id),"result":{"protocol":1,"pid":1}}"#
-            case "projects": #"{"id":\#(id),"error":"unknown method 'projects'"}"#
+            case "projects", "place": #"{"id":\#(id),"error":"unknown method 'projects'"}"#
             case "agents", "work": #"{"id":\#(id),"result":[]}"#
             case "chat": #"{"id":\#(id),"result":{"messages":[],"directions":[],"dashboards":[],"thinking":false}}"#
             case "feed": #"{"id":\#(id),"result":{"needs_you":[],"feed":[]}}"#
@@ -130,4 +131,39 @@ private func until(_ condition: () -> Bool) async throws {
     }
     Issue.record("timed out")
     throw CancellationError()
+}
+
+/// The factory's place moves at once, and goes back with the reason when the daemon refuses.
+@MainActor
+@Test func aRefusedMoveOntoThisMacGoesBack() async throws {
+    let path = NSTemporaryDirectory() + "ade-\(UUID().uuidString.prefix(8)).sock"
+    let gate = DispatchSemaphore(value: 0)
+    let asked = Mutex(0)
+    try FakeDaemon.start(path: path) { peer in
+        FakeDaemon.serveLines(peer) { id, method in
+            switch method {
+            case "subscribe": return #"{"id":\#(id),"result":{"subscribed":true,"after":0}}"#
+            case "hello": return #"{"id":\#(id),"result":{"protocol":1,"pid":1}}"#
+            case "agents", "work": return #"{"id":\#(id),"result":[]}"#
+            case "feed": return #"{"id":\#(id),"result":{"needs_you":[],"feed":[]}}"#
+            case "place":
+                let first = asked.withLock { $0 += 1; return $0 == 1 }
+                if first { return #"{"id":\#(id),"result":{"native":false,"can":true}}"# }
+                gate.wait()
+                return #"{"id":\#(id),"error":"no sandbox"}"#
+            default: return #"{"id":\#(id),"error":"unknown method"}"#
+            }
+        }
+    }
+    let store = Store(path: path)
+    let following = Task { await store.connect() }
+    defer { following.cancel() }
+    try await until { store.place != nil }
+
+    store.run(onThisMac: true)
+    #expect(store.place?.native == true)
+    gate.signal()
+    try await until { store.controlError != nil }
+    #expect(store.controlError == "no sandbox")
+    #expect(store.place == Place(native: false, can: true))
 }

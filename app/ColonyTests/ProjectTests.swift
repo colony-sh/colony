@@ -162,7 +162,7 @@ private func ownDefaults() -> UserDefaults { OwnDefaults(suiteName: nil)! }
             case "agents": #"{"id":\#(id),"result":\#(agents)}"#
             case "work": #"{"id":\#(id),"result":\#(line)}"#
             case "feed": #"{"id":\#(id),"result":{"needs_you":[],"feed":[]}}"#
-            case "projects": #"{"id":\#(id),"result":\#(projects)}"#
+            case "projects", "place": #"{"id":\#(id),"result":\#(projects)}"#
             case "save_project": #"{"id":\#(id),"result":{"id":7}}"#
             default: #"{"id":\#(id),"error":"unknown method '\#(method)'"}"#
             }

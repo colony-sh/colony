@@ -19,7 +19,16 @@ struct BoardView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                if store.factories.count > 1 { FactoryPicker(store: store) }
+                let place = store.place.flatMap { $0.can ? $0 : nil }
+                if store.factories.count > 1 || place != nil {
+                    HStack {
+                        if store.factories.count > 1 { FactoryPicker(store: store) }
+                        Spacer(minLength: 0)
+                        if let place { PlacePicker(store: store, place: place) }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 10)
+                }
                 FilingBar(store: store)
                 Divider()
                 columns
@@ -133,14 +142,31 @@ private struct FactoryPicker: View {
         .pickerStyle(.segmented)
         .labelsHidden()
         .fixedSize()
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 16)
-        .padding(.top, 10)
     }
 
     private func label(_ name: String, _ work: [WorkItem]) -> String {
         let waiting = work.filter { $0.ask != nil && $0.state != "staged" }.count
         return waiting == 0 ? name : "\(name) · \(waiting) for you"
+    }
+}
+
+/// Picks where the factory's agents and checks run.
+private struct PlacePicker: View {
+    let store: Store
+    let place: Place
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if let error = store.controlError { Text(error).font(.system(size: 11)).foregroundStyle(theme.failed) }
+            Picker("Runs", selection: Binding(get: { place.native }, set: { store.run(onThisMac: $0) })) {
+                Text("In a container").tag(false)
+                Text("On this Mac").tag(true)
+            }
+            .font(.system(size: 12))
+            .fixedSize()
+            .help("On this Mac, the factory uses the tools you have installed. Each command is kept to a copy of the project. What is running now ends where it started.")
+        }
     }
 }
 

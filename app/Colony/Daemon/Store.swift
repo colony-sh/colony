@@ -46,6 +46,8 @@ final class Store {
     private(set) var moved: Undo?
     /// Why a project was not changed.
     var projectError: String?
+    /// Where the factory runs. Nil from a daemon with only containers.
+    var place: Place?
     /// The conversation with the coordinator. Nil from a daemon without one.
     var chat: Chat?
     /// Beside the conversation.
@@ -238,6 +240,23 @@ final class Store {
             known = before
             projectError = String(describing: error)
             return nil
+        }
+    }
+
+    /// Moves the factory onto this Mac, or back into containers. What runs now ends where it
+    /// started. Shown at once; put back if the daemon refuses.
+    func run(onThisMac native: Bool) {
+        guard let before = place, before.native != native else { return }
+        place?.native = native
+        controlError = nil
+        Task {
+            do {
+                guard let client else { throw ADEClient.Failure.connect("colonyd is not connected") }
+                place = try await client.request("place", params: ["native": native], as: Place.self)
+            } catch {
+                place = before
+                controlError = String(describing: error)
+            }
         }
     }
 
@@ -472,6 +491,8 @@ final class Store {
             async let work = Self.known("work", requests, as: [WorkItem].self)
             async let chat = Self.known("chat", requests, as: Chat.self)
             async let projects = Self.known("projects", requests, as: Projects.self)
+            async let place = Self.known("place", requests, as: Place.self)
+            self.place = try await place
             show(agents: try await agents, feed: try await feed, work: try await work,
                  chat: try await chat, projects: try await projects)
             await loadAgentEvents()
