@@ -93,7 +93,7 @@ struct ContentView: View {
     /// The terminal keeps its shell behind the other screens.
     private var screens: some View {
         let details = store.showsProject ? store.project : nil
-        let atTerminal = store.screen == .terminal && details == nil
+        let atTerminal = store.screen == .terminal && details == nil && store.session == nil
         return ZStack {
             terminal
                 .opacity(atTerminal ? 1 : 0)
@@ -108,6 +108,7 @@ struct ContentView: View {
             } else if store.screen == .mail {
                 MailView(mail: store.mail).background(theme.background)
             }
+            if let session = store.session { SessionView(address: session, store: store).id(session) }
         }
         .overlay(alignment: .bottom) { if let undo = store.undo ?? store.mail.undo { UndoBar(undo: undo) } }
     }

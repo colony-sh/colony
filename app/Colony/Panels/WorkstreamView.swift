@@ -18,7 +18,7 @@ struct WorkstreamView: View {
                         // Its own controls: launchd fires it, not its beat; a message would be kept in the log, and a retired name is gone for good.
                         MirrorPanel(agent: agent, mirror: store.mirror, isOn: store.mirrorIsOn)
                     } else if !agent.isRetired { AgentControls(agent: agent, store: store) }
-                    ForEach(runs) { RunRow(run: $0, store: store) }
+                    ForEach(runs) { RunRow(run: $0, agent: agent, store: store) }
                 } header: {
                     HStack {
                         PanelTitle(text: agent.name.uppercased())
@@ -153,7 +153,9 @@ private struct AgentControls: View {
 }
 
 private struct RunRow: View {
+    @Environment(\.theme) private var theme
     let run: RunSummary
+    let agent: Agent
     let store: Store
 
     private var detail: String? {
@@ -172,6 +174,10 @@ private struct RunRow: View {
                 StateDot(state: run.answered == nil ? "running" : "idle")
                 Text(["run \(run.run)", run.answered == nil ? "running" : "idle", detail].compactMap { $0 }.joined(separator: " · "))
                 Spacer(minLength: 0)
+                if agent.name != "mirror" {
+                    Button("Session") { store.session = "\(agent.address)/run/\(run.run)" }
+                        .buttonStyle(.plain).foregroundStyle(theme.link)
+                }
                 if let fired = run.fired { Text(shortTime(fired)).foregroundStyle(.dim) }
             }
             .font(.system(size: 11))

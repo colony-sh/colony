@@ -160,3 +160,46 @@ private let report = #"{"address":"colony://local/data/work/3","agent":"factory"
     #expect(WrittenFile.read(edit + new) == nil)
     #expect(WrittenFile.read([]) == nil)
 }
+
+/// A session as it grows: a result joins its call, and each reads as it would in a terminal.
+@Test func aSessionReadsAsItWasRun() throws {
+    func page(_ entries: String, next: Int, live: Bool, log: Bool = false) throws -> Session.Page {
+        try Session.page(from: Data(#"{"id":1,"result":{"entries":[\#(entries)],"next":\#(next),"more":false,"live":\#(live),"private":false,"from_log":\#(log)}}"#.utf8))
+    }
+    var session = Session()
+    session.add(try page(#"""
+    {"kind":"system","text":"You build.","model":"m","at":1000},{"kind":"user","text":"Greet","at":1000},{"kind":"new_kind","at":1},
+    {"kind":"call","id":"c","tool":"shell","input":{"command":"ls"},"at":2000},{"kind":"call","id":"c","tool":"file_read","input":{"path":"a","n":1},"at":2000}
+    """#, next: 40, live: true))
+    #expect(session.entries.map(\.kind) == [.system, .user, .call, .call])
+    #expect(session.entries[0].name == "m")
+    #expect(session.entries[2].text == "ls")
+    #expect(session.entries[3].text.contains(#""path" : "a""#))
+    #expect(session.entries[2].output == nil && session.live && session.next == 40)
+
+    session.add(try page(#"""
+    {"kind":"result","id":"c","output":"{\"success\":false,\"data\":null,\"error\":\"no a\"}"},
+    {"kind":"result","id":"c","output":"{\"success\":true,\"data\":{\"exit\":2,\"stdout\":\"x\\n\",\"stderr\":\"bad\\n\",\"truncated\":false}}"},
+    {"kind":"text","text":"Done.\n","at":3000},{"kind":"end","status":"ERROR","text":"stopped","at":4000}
+    """#, next: 90, live: false))
+    #expect(session.entries[2].output == "no a" && session.entries[2].failed)
+    #expect(session.entries[3].output == "x\nbad\n[exit 2]" && session.entries[3].failed)
+    #expect(session.entries.suffix(2).map(\.text) == ["Done.", "stopped"])
+    #expect(session.entries.last?.failed == true && !session.live)
+
+    // One from the log is whole each time.
+    session.add(try page(#"{"kind":"text","text":"old","at":1}"#, next: 0, live: false, log: true))
+    #expect(session.entries.map(\.text) == ["old"])
+}
+
+/// The run going on can be watched; one from an older daemon has none.
+@Test func workHasTheRunsOfItsAgents() throws {
+    let decoder = JSONDecoder()
+    decoder.keyDecodingStrategy = .convertFromSnakeCase
+    let old = item(1, "build", active: "factory-builder")
+    let runs = #""runs":[{"address":"a/run/1","agent":"factory-planner","state":"plan","at":0,"ended":240000,"outcome":"missed","tokens":41200},{"address":"a/run/2","agent":"factory-builder","state":"build","at":0,"ended":null,"outcome":null,"tokens":0}],"history""#
+    let work = try decoder.decode(WorkItem.self, from: Data(old.replacingOccurrences(of: #""history""#, with: runs).utf8))
+    #expect(work.liveRun?.address == "a/run/2")
+    #expect(work.runs?.map(\.line) == ["Plan · 4m · did not finish · 41k tokens", "Build · running"])
+    #expect(try decoder.decode(WorkItem.self, from: Data(old.utf8)).liveRun == nil)
+}
