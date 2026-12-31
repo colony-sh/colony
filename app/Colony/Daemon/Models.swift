@@ -114,6 +114,34 @@ struct WorkItem: Decodable, Sendable, Identifiable {
         let spec: String
         let checks: [String]
         let scenarios: [String]
+        /// What always holds in what is built, which the daemon checked before it asked you.
+        /// Nil: there is none, or the daemon does not send it.
+        let model: Model?
+        /// Why the planner wrote no model.
+        let noModel: String?
+    }
+
+    /// A TLA+ model, with each of its rules in plain words.
+    struct Model: Decodable, Sendable {
+        let name: String
+        let tla: String
+        let cfg: String
+        let rules: [Rule]
+        /// The actions the tests must record the code doing.
+        let steps: [String]?
+        /// How many situations the checker went through.
+        let states: Int?
+
+        struct Rule: Decodable, Sendable {
+            let name: String
+            let says: String
+        }
+
+        /// "Checked in 1,204 situations."
+        var checked: String {
+            guard let states, states > 0 else { return "Checked before you were asked." }
+            return "Checked in \(states.formatted()) situation\(states == 1 ? "" : "s")."
+        }
     }
 
     struct Step: Decodable, Sendable {
@@ -170,7 +198,11 @@ struct WorkItem: Decodable, Sendable, Identifiable {
     var fact: String {
         switch state {
         case "staged", "merged": return ""
-        case "plan_gate": return plan.map { "\($0.checks.count) checks, \($0.scenarios.count) scenarios" } ?? "Plan ready"
+        case "plan_gate":
+            guard let plan else { return "Plan ready" }
+            let rules = plan.model.map { "\($0.rules.count) rule\($0.rules.count == 1 ? "" : "s"), " }
+                ?? (plan.noModel == nil ? "" : "No model, ")
+            return "\(rules)\(plan.checks.count) checks, \(plan.scenarios.count) scenarios"
         case "merge_gate": return "Every check and scenario passed"
         case "stuck": return "Out of attempts"
         default:

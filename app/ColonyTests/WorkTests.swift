@@ -23,6 +23,24 @@ private func item(_ id: Int, _ state: String, active: String? = nil, asks: Bool 
     #expect(board.map(\.detail) == ["staged · you", "plan gate · you", "build · factory-builder", "verify", "dropped"])
 }
 
+/// The card at the plan gate says whether there are rules, and an older daemon says nothing of them.
+@Test func aPlanSaysItsRulesOrWhyItHasNone() throws {
+    let decoder = JSONDecoder()
+    decoder.keyDecodingStrategy = .convertFromSnakeCase
+    func planned(_ more: String) throws -> WorkItem {
+        let plan = #""plan":{"spec":"s","checks":["a","b"],"scenarios":["c"]\#(more)}"#
+        let json = item(1, "plan_gate", asks: true).replacingOccurrences(of: #""plan":null"#, with: plan)
+        return try decoder.decode(WorkItem.self, from: Data(json.utf8))
+    }
+    let model = #","model":{"name":"Retry","tla":"t","cfg":"c","rules":[{"name":"Bounded","says":"Never more than three."}],"steps":["Try"],"states":8}"#
+    let work = try planned(model)
+    #expect(work.fact == "1 rule, 2 checks, 1 scenarios")
+    #expect(work.plan?.model?.rules.map(\.says) == ["Never more than three."])
+    #expect(work.plan?.model?.checked == "Checked in 8 situations.")
+    #expect(try planned(#","no_model":"Only a typo.""#).fact == "No model, 2 checks, 1 scenarios")
+    #expect(try planned("").fact == "2 checks, 1 scenarios")
+}
+
 /// A drop leaves the board at once. Undone, nothing is sent; else the daemon gets it.
 @MainActor
 @Test func aDropCanBeUndone() async throws {

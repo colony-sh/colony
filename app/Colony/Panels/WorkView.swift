@@ -153,6 +153,15 @@ struct WorkDetails: View {
                 VStack(alignment: .leading, spacing: 10) {
                     if let plan = work.plan {
                         Text(plan.spec)
+                        if let model = plan.model {
+                            DisclosureGroup("The model in TLA+") {
+                                Text("\(model.tla)\n\(model.cfg)")
+                                    .font(.system(size: 11, design: .monospaced))
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .font(.system(size: 12))
+                            .foregroundStyle(.dim)
+                        }
                     } else {
                         if !work.brief.isEmpty { Text(work.brief) }
                         Text(work.state == "staged" ? "The planner writes a spec once you start it." : "No spec yet.")
@@ -214,6 +223,7 @@ struct WorkDetails: View {
 
     private func proof(_ plan: WorkItem.Plan) -> some View {
         VStack(alignment: .leading, spacing: 6) {
+            rules(plan)
             Text("Checks, run by the daemon").font(.system(size: 11, weight: .semibold)).foregroundStyle(.dim)
             ForEach(plan.checks, id: \.self) { mark($0, passed: work.checksPassed, mono: true) }
             Text("Scenarios, hidden from the \(work.madeBy.maker)").font(.system(size: 11, weight: .semibold)).foregroundStyle(.dim)
@@ -221,6 +231,21 @@ struct WorkDetails: View {
             ForEach(plan.scenarios, id: \.self) { mark($0, passed: work.scenariosPassed, mono: false) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// What the model says always holds, or why there is none: read before the rest.
+    @ViewBuilder private func rules(_ plan: WorkItem.Plan) -> some View {
+        if let model = plan.model {
+            Text("Rules that always hold").font(.system(size: 11, weight: .semibold)).foregroundStyle(.dim)
+            ForEach(model.rules, id: \.name) { mark($0.says, passed: true, mono: false) }
+            Text(work.checksPassed && model.steps?.isEmpty == false
+                ? "\(model.checked) What the code did in its tests fits them." : model.checked)
+                .font(.system(size: 11)).foregroundStyle(.dim)
+                .padding(.bottom, 8)
+        } else if let why = plan.noModel {
+            Text("No model: \(why)").font(.system(size: 12)).textSelection(.enabled)
+                .padding(.bottom, 8)
+        }
     }
 
     private func mark(_ text: String, passed: Bool, mono: Bool) -> some View {
