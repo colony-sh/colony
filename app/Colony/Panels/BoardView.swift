@@ -38,6 +38,7 @@ struct BoardView: View {
         // Else the hidden terminal keeps the keyboard.
         .onAppear { focused = true }
         .onChange(of: store.selectedWork) { revising = false }
+        .onChange(of: store.session) { _, session in if session == nil { focused = true } }
         .onKeyPress { press in handle(press) }
     }
 

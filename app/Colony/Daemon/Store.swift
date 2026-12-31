@@ -23,9 +23,11 @@ final class Store {
     }
 
     var link: Link = .connecting
-    var screen: Screen = .terminal { didSet { showsProject = false } }
+    var screen: Screen = .terminal { didSet { (showsProject, session) = (false, nil) } }
+    /// The run whose session shows over the screen, by address.
+    var session: String?
     /// The picked project's details show in place of the screen.
-    var showsProject = false
+    var showsProject = false { didSet { if showsProject { session = nil } } }
     /// Bumped to give the terminal keyboard focus.
     var focusTerminalRequest = 0
     var agents: [Agent] = []
@@ -325,6 +327,12 @@ final class Store {
         }
     }
 
+    /// A request whose reply has no fixed shape.
+    func ask(_ method: String, _ params: [String: any Sendable]) async throws -> Data {
+        guard let client else { throw ADEClient.Failure.connect("colonyd is not connected") }
+        return try await client.raw(method, params: params)
+    }
+
     func isKept(_ dashboard: Dashboard) -> Bool { chat?.dashboards.contains(dashboard) == true }
 
     /// Counts a dashboard's figures, over one repository or all of the project picked.
@@ -338,6 +346,12 @@ final class Store {
 
     func show(_ screen: Screen) {
         self.screen = screen
+        if screen == .terminal { focusTerminalRequest += 1 }
+    }
+
+    /// Closes the session, and gives the terminal the keyboard back if it is what shows.
+    func closeSession() {
+        session = nil
         if screen == .terminal { focusTerminalRequest += 1 }
     }
 

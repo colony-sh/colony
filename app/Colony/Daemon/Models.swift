@@ -94,6 +94,8 @@ struct WorkItem: Decodable, Sendable, Identifiable {
     /// Its place in what you put first. Nil: not among it.
     let rank: Int?
     let history: [Step]
+    /// Every run of an agent on it, oldest first. Nil from a daemon that keeps no sessions.
+    let runs: [Run]?
 
     var madeBy: Factory { factory.flatMap(Factory.init) ?? .software }
     var isFinished: Bool { state == "merged" || state == "dropped" }
@@ -121,6 +123,31 @@ struct WorkItem: Decodable, Sendable, Identifiable {
         let state: String
         let why: String
     }
+
+    struct Run: Decodable, Sendable, Identifiable {
+        /// Its session's too.
+        let address: String
+        let agent: String
+        /// What the work was at.
+        let state: String
+        let at: Int64
+        /// Nil while it goes on.
+        let ended: Int64?
+        /// acted, idle or missed: it did not finish.
+        let outcome: String?
+        let tokens: Int
+
+        var id: String { address }
+        /// "Build · running", "Verify · 4m · 41k tokens".
+        var line: String {
+            let took = ended.map { shortDuration(Double($0 - at) / 1000) } ?? "running"
+            let used = tokens == 0 ? nil : tokens < 1000 ? "\(tokens) tokens" : "\(tokens / 1000)k tokens"
+            return [state.capitalized, took, outcome == "missed" ? "did not finish" : nil, used].compactMap { $0 }.joined(separator: " · ")
+        }
+    }
+
+    /// The run going on now.
+    var liveRun: Run? { active == nil ? nil : runs?.last { $0.ended == nil } }
 
     /// The board's order: what waits on you, then what a station is on, then the rest, newest
     /// first in each; then the `finished` newest that are merged or dropped.

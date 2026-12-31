@@ -168,8 +168,19 @@ struct ReportCard: View {
                 AskLine(ask: ask, selected: ask.address == selected, store: store).id(ask.address)
             }
 
-            if !report.evidence.isEmpty {
+            // The mirror's runs are private: they have none.
+            let hasSession = !report.isWork && report.agent != "mirror"
+            if hasSession || !report.evidence.isEmpty {
                 FlowLayout(spacing: 4) {
+                    if hasSession {
+                        Button("Session") { store.session = report.address }
+                            .buttonStyle(.plain)
+                            .font(.system(size: 11))
+                            .foregroundStyle(theme.link)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(theme.fill(0.06), in: .rect(cornerRadius: 4))
+                    }
                     ForEach(report.evidence, id: \.self) { address in
                         Button(evidenceLabel(address)) { store.open(address) }
                             .buttonStyle(.plain)

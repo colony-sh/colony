@@ -13,7 +13,7 @@ extension WorkItem {
 /// One piece of work, under the board: the decision it waits on, its plan, diff and history,
 /// and what it is checked with.
 struct WorkDetails: View {
-    enum Tab: String, CaseIterable { case plan = "Plan", diff = "Diff", history = "History" }
+    enum Tab: String, CaseIterable { case plan = "Plan", diff = "Diff", sessions = "Sessions", history = "History" }
 
     let work: WorkItem
     let store: Store
@@ -76,6 +76,11 @@ struct WorkDetails: View {
                     StateDot(state: work.colorState)
                     Text(work.isFinished ? work.detail.capitalized : "\(work.column?.title(work.madeBy) ?? ""): \(work.fact.lowercased())")
                         .font(.system(size: 13))
+                    if let run = work.liveRun {
+                        Spacer(minLength: 0)
+                        Button("Watch") { store.session = run.address }.buttonStyle(Pill())
+                            .help("Follow the agent's session as it works")
+                    }
                 }
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -173,6 +178,16 @@ struct WorkDetails: View {
                 Text(work.hasDiff ? diff?.error ?? "Loading…" : work.madeBy.writes ? "Nothing written yet." : "Nothing built yet.")
                     .font(.system(size: 13)).foregroundStyle(.dim)
             }
+        case .sessions:
+            if let runs = work.runs, !runs.isEmpty {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 2) { ForEach(runs.reversed()) { session($0) } }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } else {
+                Text(work.runs == nil ? "This colonyd is too old to show sessions. Update it first." : "No agent has worked on it yet.")
+                    .font(.system(size: 13)).foregroundStyle(.dim)
+            }
         case .history:
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
@@ -187,6 +202,26 @@ struct WorkDetails: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+    }
+
+    private func session(_ run: WorkItem.Run) -> some View {
+        Button { store.session = run.address } label: {
+            HStack(spacing: 8) {
+                StateDot(state: run.ended == nil ? "running" : run.outcome == "missed" ? "blocked" : "idle")
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(run.line).font(.system(size: 13))
+                    Text("\(run.agent) · \(shortTime(Date(timeIntervalSince1970: Double(run.at) / 1000)))")
+                        .font(.system(size: 11)).foregroundStyle(.dim)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.system(size: 10)).foregroundStyle(.dim)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Opens its session")
     }
 
     /// The new files as a reader gets them, each ready to copy to where it goes out.
