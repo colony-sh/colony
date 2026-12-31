@@ -7,8 +7,11 @@ struct SessionView: View {
     let store: Store
     @Environment(\.theme) private var theme
     @State private var session = Session()
-    /// Set by the first page: whether to start at the end and stay there.
+    /// Set by the first page: whether to start at the end.
     @State private var follows: Bool?
+    @State private var position = ScrollPosition()
+    /// The end shows, so what comes next is scrolled to. Unfolding an entry or scrolling up ends that.
+    @State private var atEnd = false
     @State private var error: String?
     @FocusState private var focused: Bool
 
@@ -59,7 +62,9 @@ struct SessionView: View {
             .padding(16)
             .frame(maxWidth: .infinity)
         }
-        .defaultScrollAnchor(follows ? .bottom : .top)
+        .defaultScrollAnchor(follows ? .bottom : .top, for: .initialOffset)
+        .scrollPosition($position)
+        .onScrollGeometryChange(for: Bool.self) { $0.visibleRect.maxY >= $0.contentSize.height - 20 } action: { atEnd = $1 }
     }
 
     private var note: String? {
@@ -78,7 +83,9 @@ struct SessionView: View {
                 let page = try await store.session(address, after: session.next)
                 // Closed, or started again, while it was on its way.
                 if Task.isCancelled { return }
+                let stay = follows == true && atEnd && !page.entries.isEmpty
                 session.add(page)
+                if stay { position.scrollTo(edge: .bottom) }
                 error = nil
                 if page.more { continue }
                 if follows == nil { follows = page.live }
