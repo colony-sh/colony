@@ -22,6 +22,7 @@ struct WorkDetails: View {
     @State private var tab: Tab
     @State private var diff: Opened?
     @State private var words = ""
+    @State private var showsModel = false
 
     init(work: WorkItem, store: Store, revising: Binding<Bool>) {
         self.work = work
@@ -154,13 +155,18 @@ struct WorkDetails: View {
                     if let plan = work.plan {
                         Text(plan.spec)
                         if let model = plan.model {
-                            DisclosureGroup("The model in TLA+") {
-                                Text("\(model.tla)\n\(model.cfg)")
-                                    .font(.system(size: 11, design: .monospaced))
-                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            Button("\(showsModel ? "▾" : "▸") The model in TLA+") { showsModel.toggle() }
+                                .buttonStyle(.plain)
+                                .font(.system(size: 12))
+                                .foregroundStyle(theme.link)
+                                .accessibilityLabel(showsModel ? "Hide the model in TLA+" : "Show the model in TLA+")
+                            if showsModel {
+                                ScrollView(.horizontal) {
+                                    Text("\(model.tla)\n\(model.cfg)")
+                                        .font(.system(size: 11, design: .monospaced))
+                                        .fixedSize()
+                                }
                             }
-                            .font(.system(size: 12))
-                            .foregroundStyle(.dim)
                         }
                     } else {
                         if !work.brief.isEmpty { Text(work.brief) }
