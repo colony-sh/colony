@@ -11,6 +11,14 @@ struct Hello: Decodable, Sendable {
     let factories: [String]?
 }
 
+/// Where the factory's agents and checks run.
+struct Place: Decodable, Sendable, Equatable {
+    /// On this Mac, with the tools installed on it, instead of in containers.
+    var native: Bool
+    /// Whether the daemon's machine can do that.
+    let can: Bool
+}
+
 struct Agent: Decodable, Sendable, Identifiable {
     let name: String
     let address: String
